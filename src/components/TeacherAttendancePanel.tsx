@@ -32,7 +32,6 @@ interface TeacherAttendancePanelProps {
     isExisting: boolean
   ) => Promise<void>;
   onDeleteSession: (id: string) => Promise<void>;
-  onOpenStudentsTab: () => void;
   onOpenRecapTab: () => void;
 }
 
@@ -90,7 +89,6 @@ export const TeacherAttendancePanel: React.FC<TeacherAttendancePanelProps> = ({
   attendanceSessions,
   onSaveSession,
   onDeleteSession,
-  onOpenStudentsTab,
   onOpenRecapTab,
 }) => {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(teacher.subjects[0]?.id || '');
@@ -283,7 +281,7 @@ export const TeacherAttendancePanel: React.FC<TeacherAttendancePanelProps> = ({
       return;
     }
     if (records.length === 0) {
-      setFormError('Belum ada siswa pada daftar hadir. Tambahkan siswa atau isi Data Siswa terlebih dahulu.');
+      setFormError('Belum ada siswa pada daftar hadir. Hubungi Admin untuk mengisi Data Siswa kelas ini atau tambahkan baris siswa secara manual.');
       return;
     }
 
@@ -670,22 +668,14 @@ export const TeacherAttendancePanel: React.FC<TeacherAttendancePanelProps> = ({
                   Belum Ada Daftar Siswa untuk Kelas {selectedClass}
                 </h4>
                 <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                  Tambahkan data siswa kelas <strong>{selectedClass}</strong> di menu <strong>Data Siswa</strong> agar daftar hadir terisi otomatis setiap pertemuan, atau tambahkan baris siswa secara manual.
+                  Daftar siswa kelas <strong>{selectedClass}</strong> dikelola melalui menu <strong>Data Siswa</strong> di dasbor Admin agar terisi otomatis setiap pertemuan, atau Anda dapat menambahkan baris siswa secara manual.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={onOpenStudentsTab}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition"
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Buka Menu Data Siswa</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setShowManualAdd(true)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tambah Baris Manual</span>

@@ -1,4 +1,12 @@
-import { AttendanceSession, Student, StudentGrade, Teacher, TeachingAgenda } from '../types';
+import {
+  AttendanceSession,
+  GuruWaliAssignment,
+  GuruWaliRecord,
+  Student,
+  StudentGrade,
+  Teacher,
+  TeachingAgenda,
+} from '../types';
 
 export const DEFAULT_JOURNAL_TARGET_MEETINGS = 16;
 
@@ -41,6 +49,11 @@ export interface TeacherJournalMetrics {
   completedAgendasCount: number;
   targetAgendas: number;
   agendaPercent: number;
+  guruWaliMenteesCount: number;
+  guruWaliMentoredCount: number;
+  guruWaliLogsCount: number;
+  guruWaliPriorityCount: number;
+  guruWaliPercent: number;
   overallPercent: number;
   slots: TeacherJournalSlotMetric[];
 }
@@ -53,6 +66,8 @@ export function computeTeacherJournalMetrics(params: {
   studentGrades: StudentGrade[];
   attendanceSessions: AttendanceSession[];
   teachingAgendas: TeachingAgenda[];
+  guruWaliAssignments?: GuruWaliAssignment[];
+  guruWaliRecords?: GuruWaliRecord[];
   targetMeetingsPerClass?: number;
 }): TeacherJournalMetrics {
   const {
@@ -63,6 +78,8 @@ export function computeTeacherJournalMetrics(params: {
     studentGrades,
     attendanceSessions,
     teachingAgendas,
+    guruWaliAssignments = [],
+    guruWaliRecords = [],
     targetMeetingsPerClass = DEFAULT_JOURNAL_TARGET_MEETINGS,
   } = params;
 
@@ -236,6 +253,55 @@ export function computeTeacherJournalMetrics(params: {
   const avgStudentAttendanceRate =
     totalStudentAll > 0 ? Math.round((totalPresentAll / totalStudentAll) * 100) : null;
 
+  const teacherAssignment = guruWaliAssignments.find(
+    (a) =>
+      (a.teacherId === teacher.id || a.teacherEmail.toLowerCase() === teacherEmailLower) &&
+      a.academicYear === academicYear &&
+      a.semester === semester
+  );
+
+  const teacherGuruWaliRecords = guruWaliRecords.filter(
+    (r) =>
+      (r.teacherId === teacher.id || r.teacherEmail.toLowerCase() === teacherEmailLower) &&
+      r.academicYear === academicYear &&
+      r.semester === semester
+  );
+
+  const assignedStudentIds = teacherAssignment?.studentIds || [];
+  const guruWaliMenteesCount = assignedStudentIds.length;
+  const mentoredKeys = new Set<string>();
+  const latestStatusByStudent = new Map<string, string>();
+  teacherGuruWaliRecords.forEach((rec) => {
+    const key =
+      rec.studentId && rec.studentId !== 'manual'
+        ? rec.studentId
+        : `${rec.className}__${rec.studentName.trim().toLowerCase()}`;
+    mentoredKeys.add(key);
+    if (!latestStatusByStudent.has(key)) {
+      latestStatusByStudent.set(key, rec.progressStatus);
+    }
+  });
+
+  const guruWaliMentoredCount =
+    guruWaliMenteesCount > 0
+      ? assignedStudentIds.filter((id) => mentoredKeys.has(id)).length
+      : mentoredKeys.size;
+
+  let guruWaliPriorityCount = 0;
+  latestStatusByStudent.forEach((status) => {
+    if (status === 'Prioritas Tindak Lanjut' || status === 'Perlu Pendampingan') {
+      guruWaliPriorityCount++;
+    }
+  });
+
+  const guruWaliLogsCount = teacherGuruWaliRecords.length;
+  const guruWaliPercent =
+    guruWaliMenteesCount > 0
+      ? Math.min(100, Math.round((guruWaliMentoredCount / guruWaliMenteesCount) * 100))
+      : guruWaliLogsCount > 0
+      ? 100
+      : 0;
+
   return {
     teacher,
     slotCount,
@@ -255,6 +321,11 @@ export function computeTeacherJournalMetrics(params: {
     completedAgendasCount: completedAgendasTotal,
     targetAgendas,
     agendaPercent,
+    guruWaliMenteesCount,
+    guruWaliMentoredCount,
+    guruWaliLogsCount,
+    guruWaliPriorityCount,
+    guruWaliPercent,
     overallPercent,
     slots,
   };

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   AttendanceSession,
+  GuruWaliAssignment,
+  GuruWaliRecord,
   Teacher,
   TeachingAgenda,
   Submission,
@@ -18,18 +20,15 @@ import {
 } from '../types';
 import { FilePreviewModal } from './FilePreviewModal';
 import { HomeroomLedgerPanel } from './HomeroomLedgerPanel';
-import { StudentDataPanel } from './StudentDataPanel';
-import { JournalSubTab, TeacherJournalPanel } from './TeacherJournalPanel';
+import { TeacherJournalPanel } from './TeacherJournalPanel';
 import {
   CheckCircle2, Clock, AlertTriangle, FileText, Upload,
   MessageSquare, AlertCircle, Trash2, RefreshCw, Lock, Eye,
-  GraduationCap, ClipboardCheck, Table2, Users, NotebookPen
+  GraduationCap, ClipboardCheck, Table2, NotebookPen
 } from 'lucide-react';
 
 interface GuruDashboardProps {
   teacher: Teacher;
-  allTeachers: Teacher[];
-  currentUid?: string;
   checklistItems: ChecklistItem[];
   submissions: Submission[];
   academicYear: string;
@@ -45,9 +44,6 @@ interface GuruDashboardProps {
   onOpenDetailModal: (submission: Submission, checklistItem: ChecklistItem) => void;
   onDeleteFile: (submission: Submission, fileId: string) => Promise<void> | void;
   onClearFiles: (submission: Submission) => Promise<void> | void;
-  onSaveStudent: (student: Omit<Student, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onBulkSaveStudents: (students: Omit<Student, 'createdBy'>[]) => Promise<void>;
-  onDeleteStudent: (id: string) => Promise<void>;
   onSaveStudentGrade: (grade: Omit<StudentGrade, 'createdBy'>, isExisting: boolean) => Promise<void>;
   onBulkSaveStudentGrades: (grades: Omit<StudentGrade, 'createdBy'>[]) => Promise<void>;
   onDeleteStudentGrade: (id: string) => Promise<void>;
@@ -55,12 +51,15 @@ interface GuruDashboardProps {
   onDeleteAttendanceSession: (id: string) => Promise<void>;
   onSaveTeachingAgenda: (agenda: Omit<TeachingAgenda, 'createdBy'>, isExisting: boolean) => Promise<void>;
   onDeleteTeachingAgenda: (id: string) => Promise<void>;
+  guruWaliAssignments: GuruWaliAssignment[];
+  guruWaliRecords: GuruWaliRecord[];
+  onSaveGuruWaliAssignment: (assignment: Omit<GuruWaliAssignment, 'createdBy'>, isExisting: boolean) => Promise<void>;
+  onSaveGuruWaliRecord: (record: Omit<GuruWaliRecord, 'createdBy'>, isExisting: boolean) => Promise<void>;
+  onDeleteGuruWaliRecord: (id: string) => Promise<void>;
 }
 
 export const GuruDashboard: React.FC<GuruDashboardProps> = ({
   teacher,
-  allTeachers,
-  currentUid,
   checklistItems,
   submissions,
   academicYear,
@@ -76,9 +75,6 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
   onOpenDetailModal,
   onDeleteFile,
   onClearFiles,
-  onSaveStudent,
-  onBulkSaveStudents,
-  onDeleteStudent,
   onSaveStudentGrade,
   onBulkSaveStudentGrades,
   onDeleteStudentGrade,
@@ -86,11 +82,15 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
   onDeleteAttendanceSession,
   onSaveTeachingAgenda,
   onDeleteTeachingAgenda,
+  guruWaliAssignments,
+  guruWaliRecords,
+  onSaveGuruWaliAssignment,
+  onSaveGuruWaliRecord,
+  onDeleteGuruWaliRecord,
 }) => {
-  const [activeTab, setActiveTab] = useState<'checklist' | 'journal' | 'students' | 'leger'>(
+  const [activeTab, setActiveTab] = useState<'checklist' | 'journal' | 'leger'>(
     'checklist'
   );
-  const [requestedJournalSubTab, setRequestedJournalSubTab] = useState<JournalSubTab | null>(null);
   // Selected subject index for this teacher
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(teacher.subjects[0]?.id || '');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -216,18 +216,6 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
           <NotebookPen className="w-4 h-4" />
           <span>Jurnal Guru</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('students')}
-          className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
-            activeTab === 'students'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Data Siswa</span>
-        </button>
         {hasHomeroomRole && (
           <button
             type="button"
@@ -253,8 +241,6 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
           studentGrades={studentGrades}
           attendanceSessions={attendanceSessions}
           teachingAgendas={teachingAgendas}
-          requestedSubTab={requestedJournalSubTab}
-          onConsumeRequestedSubTab={() => setRequestedJournalSubTab(null)}
           onSaveStudentGrade={onSaveStudentGrade}
           onBulkSaveStudentGrades={onBulkSaveStudentGrades}
           onDeleteStudentGrade={onDeleteStudentGrade}
@@ -262,26 +248,11 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
           onDeleteAttendanceSession={onDeleteAttendanceSession}
           onSaveTeachingAgenda={onSaveTeachingAgenda}
           onDeleteTeachingAgenda={onDeleteTeachingAgenda}
-          onOpenStudentsTab={() => setActiveTab('students')}
-        />
-      ) : activeTab === 'students' ? (
-        <StudentDataPanel
-          isAdmin={false}
-          currentUid={currentUid}
-          teacher={teacher}
-          teachers={allTeachers}
-          students={students}
-          academicYear={academicYear}
-          semester={semester}
-          studentGrades={studentGrades}
-          onSaveStudent={onSaveStudent}
-          onBulkSaveStudents={onBulkSaveStudents}
-          onDeleteStudent={onDeleteStudent}
-          onSaveStudentGrade={onSaveStudentGrade}
-          onOpenGradesTab={() => {
-            setRequestedJournalSubTab('grades');
-            setActiveTab('journal');
-          }}
+          guruWaliAssignments={guruWaliAssignments}
+          guruWaliRecords={guruWaliRecords}
+          onSaveGuruWaliAssignment={onSaveGuruWaliAssignment}
+          onSaveGuruWaliRecord={onSaveGuruWaliRecord}
+          onDeleteGuruWaliRecord={onDeleteGuruWaliRecord}
         />
       ) : hasHomeroomRole && activeTab === 'leger' ? (
         <HomeroomLedgerPanel

@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AttendanceSession, Student, StudentGrade, Teacher, TeachingAgenda } from '../types';
+import {
+  AttendanceSession,
+  GuruWaliAssignment,
+  GuruWaliRecord,
+  Student,
+  StudentGrade,
+  Teacher,
+  TeachingAgenda,
+} from '../types';
 import {
   DEFAULT_JOURNAL_TARGET_MEETINGS,
   computeTeacherJournalMetrics,
@@ -8,11 +16,13 @@ import { TeacherGradesPanel } from './TeacherGradesPanel';
 import { TeacherAttendancePanel } from './TeacherAttendancePanel';
 import { TeacherAttendanceRecapPanel } from './TeacherAttendanceRecapPanel';
 import { TeacherAgendaPanel } from './TeacherAgendaPanel';
+import { TeacherGuruWaliPanel } from './TeacherGuruWaliPanel';
 import {
   BarChart3,
   BookOpen,
   ClipboardList,
   FileSpreadsheet,
+  HeartHandshake,
   NotebookPen,
   UserCheck,
 } from 'lucide-react';
@@ -22,7 +32,8 @@ export type JournalSubTab =
   | 'grades'
   | 'attendance'
   | 'attendance-recap'
-  | 'agenda';
+  | 'agenda'
+  | 'guru-wali';
 
 interface TeacherJournalPanelProps {
   teacher: Teacher;
@@ -47,7 +58,17 @@ interface TeacherJournalPanelProps {
     isExisting: boolean
   ) => Promise<void>;
   onDeleteTeachingAgenda: (id: string) => Promise<void>;
-  onOpenStudentsTab: () => void;
+  guruWaliAssignments: GuruWaliAssignment[];
+  guruWaliRecords: GuruWaliRecord[];
+  onSaveGuruWaliAssignment: (
+    assignment: Omit<GuruWaliAssignment, 'createdBy'>,
+    isExisting: boolean
+  ) => Promise<void>;
+  onSaveGuruWaliRecord: (
+    record: Omit<GuruWaliRecord, 'createdBy'>,
+    isExisting: boolean
+  ) => Promise<void>;
+  onDeleteGuruWaliRecord: (id: string) => Promise<void>;
 }
 
 function getPercentBarColor(pct: number): string {
@@ -85,7 +106,11 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
   onDeleteAttendanceSession,
   onSaveTeachingAgenda,
   onDeleteTeachingAgenda,
-  onOpenStudentsTab,
+  guruWaliAssignments,
+  guruWaliRecords,
+  onSaveGuruWaliAssignment,
+  onSaveGuruWaliRecord,
+  onDeleteGuruWaliRecord,
 }) => {
   const [subTab, setSubTab] = useState<JournalSubTab>('overview');
 
@@ -106,9 +131,21 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
         studentGrades,
         attendanceSessions,
         teachingAgendas,
+        guruWaliAssignments,
+        guruWaliRecords,
         targetMeetingsPerClass: DEFAULT_JOURNAL_TARGET_MEETINGS,
       }),
-    [teacher, academicYear, semester, schoolStudents, studentGrades, attendanceSessions, teachingAgendas]
+    [
+      teacher,
+      academicYear,
+      semester,
+      schoolStudents,
+      studentGrades,
+      attendanceSessions,
+      teachingAgendas,
+      guruWaliAssignments,
+      guruWaliRecords,
+    ]
   );
 
   return (
@@ -222,6 +259,19 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
             <span>Agenda Mengajar</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('guru-wali')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
+              subTab === 'guru-wali'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <HeartHandshake className="w-3.5 h-3.5" />
+            <span>Guru Wali ({metrics.guruWaliLogsCount})</span>
+          </button>
         </div>
       </div>
 
@@ -310,6 +360,36 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
                 {metrics.completedAgendasCount} / {metrics.targetAgendas} pertemuan terlaksana
               </p>
             </div>
+          </div>
+
+          {/* Guru Wali Overview Banner */}
+          <div className="bg-white/92 backdrop-blur-md p-5 rounded-2xl border border-white/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center shrink-0">
+                <HeartHandshake className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  Pendampingan Guru Wali
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  {metrics.guruWaliMenteesCount} siswa dampingan ·{' '}
+                  {metrics.guruWaliMentoredCount} sudah didampingi ({metrics.guruWaliPercent}%) ·{' '}
+                  {metrics.guruWaliLogsCount} catatan pembinaan
+                  {metrics.guruWaliPriorityCount > 0
+                    ? ` · ${metrics.guruWaliPriorityCount} perlu tindak lanjut`
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubTab('guru-wali')}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 self-start sm:self-center"
+            >
+              <HeartHandshake className="w-3.5 h-3.5" />
+              <span>Buka Fitur Guru Wali</span>
+            </button>
           </div>
 
           {/* Per Subject-Class Journal Progress Table */}
@@ -452,7 +532,6 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           onSaveGrade={onSaveStudentGrade}
           onBulkSaveGrades={onBulkSaveStudentGrades}
           onDeleteGrade={onDeleteStudentGrade}
-          onOpenStudentsTab={onOpenStudentsTab}
         />
       ) : subTab === 'attendance' ? (
         <TeacherAttendancePanel
@@ -463,7 +542,6 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           attendanceSessions={attendanceSessions}
           onSaveSession={onSaveAttendanceSession}
           onDeleteSession={onDeleteAttendanceSession}
-          onOpenStudentsTab={onOpenStudentsTab}
           onOpenRecapTab={() => setSubTab('attendance-recap')}
         />
       ) : subTab === 'attendance-recap' ? (
@@ -474,7 +552,7 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           attendanceSessions={attendanceSessions}
           onOpenAttendanceTab={() => setSubTab('attendance')}
         />
-      ) : (
+      ) : subTab === 'agenda' ? (
         <TeacherAgendaPanel
           teacher={teacher}
           academicYear={academicYear}
@@ -483,6 +561,18 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           attendanceSessions={attendanceSessions}
           onSaveAgenda={onSaveTeachingAgenda}
           onDeleteAgenda={onDeleteTeachingAgenda}
+        />
+      ) : (
+        <TeacherGuruWaliPanel
+          teacher={teacher}
+          academicYear={academicYear}
+          semester={semester}
+          schoolStudents={schoolStudents}
+          assignments={guruWaliAssignments}
+          records={guruWaliRecords}
+          onSaveAssignment={onSaveGuruWaliAssignment}
+          onSaveRecord={onSaveGuruWaliRecord}
+          onDeleteRecord={onDeleteGuruWaliRecord}
         />
       )}
     </div>

@@ -4,6 +4,8 @@ import { auth, isOfflineOrNetworkError, reconnectFirestore } from './firebase';
 import {
   AdminUser,
   AttendanceSession,
+  GuruWaliAssignment,
+  GuruWaliRecord,
   Role,
   Teacher,
   TeachingAgenda,
@@ -70,6 +72,11 @@ import {
   subscribeTeachingAgendas,
   saveTeachingAgendaToFirestore,
   deleteTeachingAgendaFromFirestore,
+  subscribeGuruWaliAssignments,
+  saveGuruWaliAssignmentToFirestore,
+  subscribeGuruWaliRecords,
+  saveGuruWaliRecordToFirestore,
+  deleteGuruWaliRecordFromFirestore,
 } from './services/firestoreService';
 import { LoginScreen } from './components/LoginScreen';
 import { Navbar } from './components/Navbar';
@@ -111,6 +118,8 @@ export default function App() {
   const [homeroomProfiles, setHomeroomProfiles] = useState<HomeroomProfile[]>([]);
   const [attendanceSessions, setAttendanceSessions] = useState<AttendanceSession[]>([]);
   const [teachingAgendas, setTeachingAgendas] = useState<TeachingAgenda[]>([]);
+  const [guruWaliAssignments, setGuruWaliAssignments] = useState<GuruWaliAssignment[]>([]);
+  const [guruWaliRecords, setGuruWaliRecords] = useState<GuruWaliRecord[]>([]);
 
   // Modal States
   const [uploadModalData, setUploadModalData] = useState<{
@@ -170,6 +179,8 @@ export default function App() {
         setHomeroomProfiles([]);
         setAttendanceSessions([]);
         setTeachingAgendas([]);
+        setGuruWaliAssignments([]);
+        setGuruWaliRecords([]);
         setTeachersLoaded(false);
         setLoadTimedOut(false);
         setAuthReady(true);
@@ -358,6 +369,26 @@ export default function App() {
       listenerCallbacks
     );
 
+    const unsubGuruWaliAssignments = subscribeGuruWaliAssignments(
+      isAdmin,
+      userEmail,
+      (list) => {
+        setGuruWaliAssignments(list);
+        setIsOffline(false);
+      },
+      listenerCallbacks
+    );
+
+    const unsubGuruWaliRecords = subscribeGuruWaliRecords(
+      isAdmin,
+      userEmail,
+      (list) => {
+        setGuruWaliRecords(list);
+        setIsOffline(false);
+      },
+      listenerCallbacks
+    );
+
     return () => {
       unsubSettings();
       unsubChecklist();
@@ -369,6 +400,8 @@ export default function App() {
       unsubAdmins();
       unsubAttendanceSessions();
       unsubTeachingAgendas();
+      unsubGuruWaliAssignments();
+      unsubGuruWaliRecords();
     };
   }, [authReady, firebaseUser, isAdmin]);
 
@@ -944,6 +977,49 @@ export default function App() {
     }
   };
 
+  // Guru Wali handlers
+  const handleSaveGuruWaliAssignment = async (
+    assignment: Omit<GuruWaliAssignment, 'createdBy'>,
+    isExisting: boolean
+  ) => {
+    try {
+      await saveGuruWaliAssignmentToFirestore(assignment, isExisting);
+      showToast(
+        `Daftar siswa dampingan & fokus Guru Wali (${assignment.studentIds.length} siswa) berhasil disimpan.`
+      );
+    } catch (error) {
+      handleMutationError(error, 'Gagal menyimpan daftar siswa dampingan Guru Wali.');
+      throw error;
+    }
+  };
+
+  const handleSaveGuruWaliRecord = async (
+    record: Omit<GuruWaliRecord, 'createdBy'>,
+    isExisting: boolean
+  ) => {
+    try {
+      await saveGuruWaliRecordToFirestore(record, isExisting);
+      showToast(
+        isExisting
+          ? `Catatan Guru Wali untuk ${record.studentName} berhasil diperbarui.`
+          : `Catatan Guru Wali untuk ${record.studentName} berhasil disimpan.`
+      );
+    } catch (error) {
+      handleMutationError(error, 'Gagal menyimpan catatan Guru Wali.');
+      throw error;
+    }
+  };
+
+  const handleDeleteGuruWaliRecord = async (id: string) => {
+    try {
+      await deleteGuruWaliRecordFromFirestore(id);
+      showToast('Catatan Guru Wali berhasil dihapus.');
+    } catch (error) {
+      handleMutationError(error, 'Gagal menghapus catatan Guru Wali.');
+      throw error;
+    }
+  };
+
   // Loading state while auth resolves or initial Firestore sync is pending
   const isWaitingInitialTeachers =
     Boolean(firebaseUser) && !teachersLoaded && !loadTimedOut && !(isAdmin && isOffline);
@@ -1119,6 +1195,8 @@ export default function App() {
             studentGrades={studentGrades}
             attendanceSessions={attendanceSessions}
             teachingAgendas={teachingAgendas}
+            guruWaliAssignments={guruWaliAssignments}
+            guruWaliRecords={guruWaliRecords}
             academicYear={settings.academicYear}
             semester={settings.semester}
             wakasekName={activeAdmin?.name || firebaseUser.displayName || settings.wakasekName}
@@ -1136,8 +1214,6 @@ export default function App() {
         ) : (
           <GuruDashboard
             teacher={activeTeacher!}
-            allTeachers={teachers}
-            currentUid={firebaseUser.uid}
             checklistItems={checklistItems}
             submissions={submissions}
             academicYear={settings.academicYear}
@@ -1161,9 +1237,6 @@ export default function App() {
             }}
             onDeleteFile={handleDeleteSubmissionFile}
             onClearFiles={handleClearSubmissionFiles}
-            onSaveStudent={handleSaveStudent}
-            onBulkSaveStudents={handleBulkSaveStudents}
-            onDeleteStudent={handleDeleteStudent}
             onSaveStudentGrade={handleSaveStudentGrade}
             onBulkSaveStudentGrades={handleBulkSaveStudentGrades}
             onDeleteStudentGrade={handleDeleteStudentGrade}
@@ -1171,6 +1244,11 @@ export default function App() {
             onDeleteAttendanceSession={handleDeleteAttendanceSession}
             onSaveTeachingAgenda={handleSaveTeachingAgenda}
             onDeleteTeachingAgenda={handleDeleteTeachingAgenda}
+            guruWaliAssignments={guruWaliAssignments}
+            guruWaliRecords={guruWaliRecords}
+            onSaveGuruWaliAssignment={handleSaveGuruWaliAssignment}
+            onSaveGuruWaliRecord={handleSaveGuruWaliRecord}
+            onDeleteGuruWaliRecord={handleDeleteGuruWaliRecord}
           />
         )}
       </main>

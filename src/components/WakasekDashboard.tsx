@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   AttendanceSession,
   ChecklistItem,
+  GuruWaliAssignment,
+  GuruWaliRecord,
   Student,
   StudentGrade,
   Submission,
@@ -44,6 +46,8 @@ interface WakasekDashboardProps {
   studentGrades: StudentGrade[];
   attendanceSessions: AttendanceSession[];
   teachingAgendas: TeachingAgenda[];
+  guruWaliAssignments: GuruWaliAssignment[];
+  guruWaliRecords: GuruWaliRecord[];
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   wakasekName: string;
@@ -91,6 +95,8 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
   studentGrades,
   attendanceSessions,
   teachingAgendas,
+  guruWaliAssignments,
+  guruWaliRecords,
   academicYear,
   semester,
   wakasekName,
@@ -201,6 +207,8 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
         studentGrades,
         attendanceSessions,
         teachingAgendas,
+        guruWaliAssignments,
+        guruWaliRecords,
         targetMeetingsPerClass: targetMeetings,
       })
     );
@@ -212,6 +220,8 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
     studentGrades,
     attendanceSessions,
     teachingAgendas,
+    guruWaliAssignments,
+    guruWaliRecords,
     targetMeetings,
   ]);
 
@@ -288,6 +298,9 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
       'Persentase Agenda Mengajar %',
       'Agenda Terlaksana',
       'Target Agenda',
+      'Siswa Dampingan Guru Wali',
+      'Catatan Guru Wali',
+      'Persentase Guru Wali %',
       'Total Jurnal Guru %',
     ];
     const escapeCell = (val: string | number) => `"${String(val ?? '').replace(/"/g, '""')}"`;
@@ -308,6 +321,9 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
       m.agendaPercent,
       m.completedAgendasCount,
       m.targetAgendas,
+      m.guruWaliMenteesCount,
+      m.guruWaliLogsCount,
+      m.guruWaliPercent,
       m.overallPercent,
     ]);
     const csv =
@@ -563,6 +579,7 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
                     <th className="py-3.5 px-4 font-bold">Nilai (Tugas · UH · PTS)</th>
                     <th className="py-3.5 px-4 font-bold">Absensi Siswa</th>
                     <th className="py-3.5 px-4 font-bold">Agenda Mengajar</th>
+                    <th className="py-3.5 px-4 font-bold">Guru Wali</th>
                     <th className="py-3.5 px-4 font-bold text-center">Total Jurnal</th>
                     <th className="py-3.5 px-5 font-bold text-right">Rincian</th>
                   </tr>
@@ -570,7 +587,7 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {filteredJournalMetrics.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
                         Tidak ada data guru yang sesuai dengan filter pemantauan jurnal.
                       </td>
                     </tr>
@@ -660,6 +677,25 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
                                   m.agendaPercent
                                 )}`}
                                 style={{ width: `${m.agendaPercent}%` }}
+                              />
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-4 min-w-[155px]">
+                            <div className="flex items-center justify-between mb-1 tabular-nums">
+                              <span className="font-bold text-slate-900">
+                                {m.guruWaliPercent}%
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {m.guruWaliMenteesCount} siswa · {m.guruWaliLogsCount} log
+                              </span>
+                            </div>
+                            <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${getPercentBarColor(
+                                  m.guruWaliPercent
+                                )}`}
+                                style={{ width: `${m.guruWaliPercent}%` }}
                               />
                             </div>
                           </td>
@@ -998,6 +1034,8 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
           studentGrades={studentGrades}
           attendanceSessions={attendanceSessions}
           teachingAgendas={teachingAgendas}
+          guruWaliAssignments={guruWaliAssignments}
+          guruWaliRecords={guruWaliRecords}
           onClose={() => setSelectedJournalTeacherId(null)}
         />
       )}

@@ -448,6 +448,64 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidGuruWaliAssignment(data) {
+      return data.keys().hasAll([
+        'teacherId', 'teacherEmail', 'academicYear', 'semester',
+        'studentIds', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'teacherId', 'teacherEmail', 'academicYear', 'semester',
+        'studentIds', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.teacherId) &&
+      data.teacherEmail is string && data.teacherEmail.size() >= 3 && data.teacherEmail.size() <= 150 &&
+      data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30 &&
+      data.semester in ['Ganjil', 'Genap'] &&
+      data.studentIds is list && data.studentIds.size() >= 0 && data.studentIds.size() <= 60 &&
+      (data.studentIds.size() == 0 || data.studentIds[0] is string) &&
+      data.notes is string && data.notes.size() <= 500 &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidGuruWaliRecord(data) {
+      return data.keys().hasAll([
+        'teacherId', 'teacherEmail', 'academicYear', 'semester', 'date',
+        'studentId', 'nis', 'studentName', 'className', 'aspect',
+        'progressStatus', 'topic', 'followUp', 'parentContacted',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'teacherId', 'teacherEmail', 'academicYear', 'semester', 'date',
+        'studentId', 'nis', 'studentName', 'className', 'aspect',
+        'progressStatus', 'topic', 'followUp', 'parentContacted',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.teacherId) &&
+      data.teacherEmail is string && data.teacherEmail.size() >= 3 && data.teacherEmail.size() <= 150 &&
+      data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30 &&
+      data.semester in ['Ganjil', 'Genap'] &&
+      data.date is string && data.date.size() >= 10 && data.date.size() <= 20 &&
+      isValidId(data.studentId) &&
+      data.nis is string && data.nis.size() <= 30 &&
+      data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 150 &&
+      data.className is string && data.className.size() >= 1 && data.className.size() <= 60 &&
+      data.aspect in [
+        'Akademik', 'Karakter & Sikap', 'Kedisiplinan',
+        'Minat & Bakat', 'Konseling & Sosial', 'Komunikasi Orang Tua'
+      ] &&
+      data.progressStatus in [
+        'Baik / Berkembang', 'Perlu Pendampingan', 'Prioritas Tindak Lanjut'
+      ] &&
+      data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200 &&
+      data.followUp is string && data.followUp.size() <= 500 &&
+      data.parentContacted is bool &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // =========================================================
     // Collection Rules
     // =========================================================
@@ -801,41 +859,27 @@ service cloud.firestore {
       );
     }
 
-    // School student roster (Admin & verified registered Teachers)
+    // School student roster (Admin writes only; readable by Admin & verified registered Teachers)
     match /students/{studentId} {
       allow get: if isValidId(studentId) && (
         isAdmin() || (isVerifiedUser() && existing().visibility == 'school')
       );
       allow list: if isAdmin() || (isVerifiedUser() && resource.data.visibility == 'school');
-      allow create: if isValidId(studentId) && isVerifiedUser() && isValidStudent(incoming()) &&
+      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
                     incoming().createdBy == request.auth.uid &&
                     incoming().createdAt == request.time &&
-                    incoming().updatedAt == request.time && (
-                      isAdmin() ||
-                      isAuthorizedTeacher(incoming().teacherId)
-                    );
-      allow update: if isValidId(studentId) && isVerifiedUser() && isValidStudent(incoming()) &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
                     incoming().teacherId == existing().teacherId &&
                     incoming().visibility == existing().visibility &&
                     incoming().createdBy == existing().createdBy &&
                     incoming().createdAt == existing().createdAt &&
-                    incoming().updatedAt == request.time && (
-                      isAdmin() || (
-                        existing().createdBy == request.auth.uid &&
-                        isAuthorizedTeacher(existing().teacherId)
-                      )
-                    ) &&
+                    incoming().updatedAt == request.time &&
                     incoming().diff(existing()).affectedKeys().hasOnly([
                       'nis', 'nisn', 'name', 'gender', 'className',
                       'academicYear', 'status', 'notes', 'updatedAt'
                     ]);
-      allow delete: if isValidId(studentId) && (
-        isAdmin() || (
-          isVerifiedUser() &&
-          existing().createdBy == request.auth.uid &&
-          isAuthorizedTeacher(existing().teacherId)
-        )
-      );
+      allow delete: if isValidId(studentId) && isAdmin();
     }
 
     // Non-PII subject catalog for Leger Nilai column discovery
@@ -947,6 +991,78 @@ service cloud.firestore {
                       'presentCount', 'absentCount', 'reflection', 'status', 'updatedAt'
                     ]);
       allow delete: if isValidId(agendaId) && (
+        isAdmin() || (isVerifiedUser() && existing().teacherEmail == request.auth.token.email)
+      );
+    }
+
+    // Guru Wali mentee roster assignments per teacher & semester (owner Teacher or Admin)
+    match /guruWaliAssignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && (
+        isAdmin() || (isVerifiedUser() && existing().teacherEmail == request.auth.token.email)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.teacherEmail == request.auth.token.email);
+      allow create: if isValidId(assignmentId) && isVerifiedUser() && isValidGuruWaliAssignment(incoming()) &&
+                    incoming().createdBy == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time &&
+                    exists(/databases/$(database)/documents/teachers/$(incoming().teacherId)) && (
+                      isAdmin() || (
+                        incoming().teacherEmail == request.auth.token.email &&
+                        get(/databases/$(database)/documents/teachers/$(incoming().teacherId)).data.email == request.auth.token.email
+                      )
+                    );
+      allow update: if isValidId(assignmentId) && isVerifiedUser() && isValidGuruWaliAssignment(incoming()) &&
+                    incoming().teacherId == existing().teacherId &&
+                    incoming().teacherEmail == existing().teacherEmail &&
+                    incoming().academicYear == existing().academicYear &&
+                    incoming().semester == existing().semester &&
+                    incoming().createdBy == existing().createdBy &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time && (
+                      isAdmin() ||
+                      existing().teacherEmail == request.auth.token.email
+                    ) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'studentIds', 'notes', 'updatedAt'
+                    ]);
+      allow delete: if isValidId(assignmentId) && (
+        isAdmin() || (isVerifiedUser() && existing().teacherEmail == request.auth.token.email)
+      );
+    }
+
+    // Guru Wali mentoring / counseling journal records (owner Teacher or Admin)
+    match /guruWaliRecords/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin() || (isVerifiedUser() && existing().teacherEmail == request.auth.token.email)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.teacherEmail == request.auth.token.email);
+      allow create: if isValidId(recordId) && isVerifiedUser() && isValidGuruWaliRecord(incoming()) &&
+                    incoming().createdBy == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time &&
+                    exists(/databases/$(database)/documents/teachers/$(incoming().teacherId)) && (
+                      isAdmin() || (
+                        incoming().teacherEmail == request.auth.token.email &&
+                        get(/databases/$(database)/documents/teachers/$(incoming().teacherId)).data.email == request.auth.token.email
+                      )
+                    );
+      allow update: if isValidId(recordId) && isVerifiedUser() && isValidGuruWaliRecord(incoming()) &&
+                    incoming().teacherId == existing().teacherId &&
+                    incoming().teacherEmail == existing().teacherEmail &&
+                    incoming().academicYear == existing().academicYear &&
+                    incoming().semester == existing().semester &&
+                    incoming().createdBy == existing().createdBy &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time && (
+                      isAdmin() ||
+                      existing().teacherEmail == request.auth.token.email
+                    ) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'date', 'studentId', 'nis', 'studentName', 'className',
+                      'aspect', 'progressStatus', 'topic', 'followUp',
+                      'parentContacted', 'updatedAt'
+                    ]);
+      allow delete: if isValidId(recordId) && (
         isAdmin() || (isVerifiedUser() && existing().teacherEmail == request.auth.token.email)
       );
     }

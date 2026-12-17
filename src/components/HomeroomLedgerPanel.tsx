@@ -665,7 +665,7 @@ export const HomeroomLedgerPanel: React.FC<HomeroomLedgerPanelProps> = ({
               Belum Ada Siswa untuk Kelas {homeroomClass}
             </h4>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Tambahkan siswa kelas <strong>{homeroomClass}</strong> di menu <strong>Data Siswa</strong> agar tampil di leger nilai.
+              Data siswa kelas <strong>{homeroomClass}</strong> dikelola melalui menu <strong>Data Siswa</strong> pada dasbor Admin agar tampil otomatis di leger nilai.
             </p>
           </div>
         ) : (

@@ -294,3 +294,46 @@ export interface TeachingAgenda {
   createdBy?: string;
 }
 
+export type GuruWaliAspect =
+  | 'Akademik'
+  | 'Karakter & Sikap'
+  | 'Kedisiplinan'
+  | 'Minat & Bakat'
+  | 'Konseling & Sosial'
+  | 'Komunikasi Orang Tua';
+
+export type GuruWaliProgressStatus =
+  | 'Baik / Berkembang'
+  | 'Perlu Pendampingan'
+  | 'Prioritas Tindak Lanjut';
+
+export interface GuruWaliAssignment {
+  id: string;
+  teacherId: string;
+  teacherEmail: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  studentIds: string[];
+  notes: string;
+  createdBy?: string;
+}
+
+export interface GuruWaliRecord {
+  id: string;
+  teacherId: string;
+  teacherEmail: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  date: string; // YYYY-MM-DD
+  studentId: string;
+  nis: string;
+  studentName: string;
+  className: string;
+  aspect: GuruWaliAspect;
+  progressStatus: GuruWaliProgressStatus;
+  topic: string;
+  followUp: string;
+  parentContacted: boolean;
+  createdBy?: string;
+}
+

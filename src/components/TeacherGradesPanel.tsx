@@ -27,7 +27,6 @@ interface TeacherGradesPanelProps {
   onSaveGrade: (grade: Omit<StudentGrade, 'createdBy'>, isExisting: boolean) => Promise<void>;
   onBulkSaveGrades: (grades: Omit<StudentGrade, 'createdBy'>[]) => Promise<void>;
   onDeleteGrade: (id: string) => Promise<void>;
-  onOpenStudentsTab?: () => void;
 }
 
 interface GradeDraft {
@@ -72,7 +71,6 @@ export const TeacherGradesPanel: React.FC<TeacherGradesPanelProps> = ({
   onSaveGrade,
   onBulkSaveGrades,
   onDeleteGrade,
-  onOpenStudentsTab,
 }) => {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(teacher.subjects[0]?.id || '');
   const currentSubject = useMemo(
@@ -817,20 +815,10 @@ export const TeacherGradesPanel: React.FC<TeacherGradesPanelProps> = ({
                 Belum Ada Data Nilai Siswa
               </h4>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Tambahkan nilai siswa satu per satu atau gunakan tombol <strong>Impor Daftar Siswa</strong> untuk memasukkan daftar siswa kelas dengan cepat.
+                Tambahkan nilai siswa satu per satu, gunakan tombol <strong>Impor Daftar Siswa</strong>, atau sinkronkan daftar siswa kelas dari Data Siswa yang dikelola Admin.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-2 pt-1">
-              {onOpenStudentsTab && (
-                <button
-                  type="button"
-                  onClick={onOpenStudentsTab}
-                  className="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition"
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Kelola Data Siswa</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={openAddModal}

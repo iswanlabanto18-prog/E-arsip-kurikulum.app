@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   AttendanceSession,
+  GuruWaliAssignment,
+  GuruWaliRecord,
   StudentGrade,
   TeachingAgenda,
   getTeacherHomeroomClass,
@@ -12,6 +14,7 @@ import {
   BarChart3,
   BookOpen,
   FileSpreadsheet,
+  HeartHandshake,
   NotebookPen,
   UserCheck,
   X,
@@ -24,10 +27,12 @@ interface TeacherJournalDetailModalProps {
   studentGrades: StudentGrade[];
   attendanceSessions: AttendanceSession[];
   teachingAgendas: TeachingAgenda[];
+  guruWaliAssignments?: GuruWaliAssignment[];
+  guruWaliRecords?: GuruWaliRecord[];
   onClose: () => void;
 }
 
-type DetailModalTab = 'slots' | 'grades' | 'attendance' | 'agenda';
+type DetailModalTab = 'slots' | 'grades' | 'attendance' | 'agenda' | 'guru-wali';
 
 function getPercentBarColor(pct: number): string {
   if (pct >= 80) return 'bg-emerald-500';
@@ -48,6 +53,8 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
   studentGrades,
   attendanceSessions,
   teachingAgendas,
+  guruWaliAssignments = [],
+  guruWaliRecords = [],
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<DetailModalTab>('slots');
@@ -92,6 +99,28 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
           (subjectFilter === 'ALL' || a.subjectId === subjectFilter)
       ),
     [teachingAgendas, teacher.id, teacherEmailLower, academicYear, semester, subjectFilter]
+  );
+
+  const teacherGuruWaliAssignment = useMemo(
+    () =>
+      guruWaliAssignments.find(
+        (a) =>
+          (a.teacherId === teacher.id || a.teacherEmail.toLowerCase() === teacherEmailLower) &&
+          a.academicYear === academicYear &&
+          a.semester === semester
+      ) || null,
+    [guruWaliAssignments, teacher.id, teacherEmailLower, academicYear, semester]
+  );
+
+  const teacherGuruWaliRecords = useMemo(
+    () =>
+      guruWaliRecords.filter(
+        (r) =>
+          (r.teacherId === teacher.id || r.teacherEmail.toLowerCase() === teacherEmailLower) &&
+          r.academicYear === academicYear &&
+          r.semester === semester
+      ),
+    [guruWaliRecords, teacher.id, teacherEmailLower, academicYear, semester]
   );
 
   return (
@@ -215,9 +244,21 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Agenda Mengajar ({teacherAgendas.length})</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('guru-wali')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
+                  activeTab === 'guru-wali'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <HeartHandshake className="w-3.5 h-3.5" />
+                <span>Guru Wali ({teacherGuruWaliRecords.length})</span>
+              </button>
             </div>
 
-            {activeTab !== 'slots' && teacher.subjects.length > 0 && (
+            {activeTab !== 'slots' && activeTab !== 'guru-wali' && teacher.subjects.length > 0 && (
               <select
                 value={subjectFilter}
                 onChange={(e) => setSubjectFilter(e.target.value)}
@@ -454,7 +495,8 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
                 </table>
               </div>
             )
-          ) : teacherAgendas.length === 0 ? (
+          ) : activeTab === 'agenda' ? (
+            teacherAgendas.length === 0 ? (
             <p className="text-center text-xs text-slate-500 py-8">
               Belum ada catatan agenda mengajar untuk periode ini.
             </p>
@@ -510,6 +552,97 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )
+          ) : (
+            <div className="space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <span className="font-bold text-slate-900 block">
+                    Ringkasan Pendampingan Guru Wali
+                  </span>
+                  <span className="text-slate-600 tabular-nums">
+                    {metrics.guruWaliMenteesCount} siswa dampingan · {metrics.guruWaliMentoredCount}{' '}
+                    terdampingi ({metrics.guruWaliPercent}%) · {metrics.guruWaliLogsCount} catatan
+                  </span>
+                  {teacherGuruWaliAssignment?.notes && (
+                    <p className="text-slate-600 mt-1">
+                      Fokus semester: {teacherGuruWaliAssignment.notes}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-extrabold border tabular-nums ${getPercentBadgeClass(
+                    metrics.guruWaliPercent
+                  )}`}
+                >
+                  {metrics.guruWaliPercent}%
+                </span>
+              </div>
+
+              {teacherGuruWaliRecords.length === 0 ? (
+                <p className="text-center text-xs text-slate-500 py-6">
+                  Belum ada catatan pendampingan Guru Wali untuk periode ini.
+                </p>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px]">
+                        <th className="py-3 px-3 font-bold">Tanggal</th>
+                        <th className="py-3 px-3 font-bold">Siswa &amp; Kelas</th>
+                        <th className="py-3 px-3 font-bold">Aspek</th>
+                        <th className="py-3 px-3 font-bold">Catatan &amp; Tindak Lanjut</th>
+                        <th className="py-3 px-3 font-bold text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {teacherGuruWaliRecords.map((rec) => (
+                        <tr key={rec.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap tabular-nums">
+                            {rec.date}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-bold text-slate-900">{rec.studentName}</div>
+                            <div className="text-[11px] text-slate-500">
+                              Kelas {rec.className} {rec.nis ? `· NIS ${rec.nis}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap text-indigo-700 font-semibold">
+                            {rec.aspect}
+                          </td>
+                          <td className="py-2.5 px-3 max-w-sm">
+                            <div className="font-semibold text-slate-900">{rec.topic}</div>
+                            {rec.followUp && (
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                Tindak lanjut: {rec.followUp}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                rec.progressStatus === 'Baik / Berkembang'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : rec.progressStatus === 'Perlu Pendampingan'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {rec.progressStatus}
+                            </span>
+                            {rec.parentContacted && (
+                              <div className="text-[10px] text-sky-700 font-semibold mt-0.5">
+                                Ortu terkoordinasi
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </div>

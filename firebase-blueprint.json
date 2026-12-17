@@ -1374,6 +1374,208 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GuruWaliAssignment": {
+      "title": "GuruWaliAssignment",
+      "description": "Daftar siswa dampingan dan fokus program kerja Guru Wali per semester.",
+      "type": "object",
+      "properties": {
+        "teacherId": {
+          "type": "string",
+          "description": "ID guru wali.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Email Google guru wali untuk otorisasi.",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "academicYear": {
+          "type": "string",
+          "description": "Tahun ajaran aktif.",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "description": "Semester aktif.",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "studentIds": {
+          "type": "array",
+          "description": "Daftar ID dokumen siswa dampingan Guru Wali (maksimal 60 siswa)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Catatan fokus pendampingan atau program kerja Guru Wali.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID pembuat data penugasan Guru Wali.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan oleh server."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan oleh server."
+        }
+      },
+      "required": [
+        "teacherId",
+        "teacherEmail",
+        "academicYear",
+        "semester",
+        "studentIds",
+        "notes",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuruWaliRecord": {
+      "title": "GuruWaliRecord",
+      "description": "Catatan atau jurnal pendampingan dan pembinaan siswa oleh Guru Wali.",
+      "type": "object",
+      "properties": {
+        "teacherId": {
+          "type": "string",
+          "description": "ID guru wali.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Email Google guru wali untuk otorisasi.",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "academicYear": {
+          "type": "string",
+          "description": "Tahun ajaran aktif.",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "description": "Semester aktif.",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "date": {
+          "type": "string",
+          "description": "Tanggal pendampingan format YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 20
+        },
+        "studentId": {
+          "type": "string",
+          "description": "ID dokumen siswa dampingan atau identifikasi manual.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nis": {
+          "type": "string",
+          "description": "NIS siswa dampingan.",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Nama lengkap siswa dampingan.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "className": {
+          "type": "string",
+          "description": "Kelas siswa dampingan.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "aspect": {
+          "type": "string",
+          "description": "Aspek pendampingan Guru Wali.",
+          "enum": [
+            "Akademik",
+            "Karakter & Sikap",
+            "Kedisiplinan",
+            "Minat & Bakat",
+            "Konseling & Sosial",
+            "Komunikasi Orang Tua"
+          ]
+        },
+        "progressStatus": {
+          "type": "string",
+          "description": "Status perkembangan siswa dampingan.",
+          "enum": ["Baik / Berkembang", "Perlu Pendampingan", "Prioritas Tindak Lanjut"]
+        },
+        "topic": {
+          "type": "string",
+          "description": "Topik, temuan, atau catatan pendampingan Guru Wali.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "followUp": {
+          "type": "string",
+          "description": "Rencana atau aksi tindak lanjut pendampingan.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "parentContacted": {
+          "type": "boolean",
+          "description": "Penanda sudah dikoordinasikan dengan orang tua atau wali kelas."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID pembuat catatan Guru Wali.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan oleh server."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan oleh server."
+        }
+      },
+      "required": [
+        "teacherId",
+        "teacherEmail",
+        "academicYear",
+        "semester",
+        "date",
+        "studentId",
+        "nis",
+        "studentName",
+        "className",
+        "aspect",
+        "progressStatus",
+        "topic",
+        "followUp",
+        "parentContacted",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1466,6 +1668,18 @@
         "$ref": "#/entities/TeachingAgenda"
       },
       "description": "Menyimpan jurnal dan agenda mengajar harian guru per mata pelajaran dan kelas."
+    },
+    "/guruWaliAssignments/{assignmentId}": {
+      "schema": {
+        "$ref": "#/entities/GuruWaliAssignment"
+      },
+      "description": "Menyimpan daftar siswa dampingan dan fokus pendampingan Guru Wali per semester."
+    },
+    "/guruWaliRecords/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/GuruWaliRecord"
+      },
+      "description": "Menyimpan catatan jurnal pendampingan dan pembinaan siswa oleh Guru Wali."
     }
   }
 }

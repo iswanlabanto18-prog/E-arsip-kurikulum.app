@@ -23,6 +23,10 @@ import {
   AttendanceStatus,
   ChecklistItem,
   FileType,
+  GuruWaliAspect,
+  GuruWaliAssignment,
+  GuruWaliProgressStatus,
+  GuruWaliRecord,
   HomeroomLog,
   HomeroomLogCategory,
   HomeroomProfile,
@@ -2168,6 +2172,249 @@ export async function deleteTeachingAgendaFromFirestore(id: string): Promise<voi
   const path = `teachingAgendas/${safeId}`;
   try {
     await deleteDoc(doc(db, 'teachingAgendas', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =========================================================
+// Guru Wali (Siswa Dampingan & Jurnal Pendampingan)
+// =========================================================
+
+const VALID_GURU_WALI_ASPECTS: GuruWaliAspect[] = [
+  'Akademik',
+  'Karakter & Sikap',
+  'Kedisiplinan',
+  'Minat & Bakat',
+  'Konseling & Sosial',
+  'Komunikasi Orang Tua',
+];
+
+const VALID_GURU_WALI_STATUSES: GuruWaliProgressStatus[] = [
+  'Baik / Berkembang',
+  'Perlu Pendampingan',
+  'Prioritas Tindak Lanjut',
+];
+
+function sanitizeStudentIdsList(ids: string[]): string[] {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of ids) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const safe = sanitizeId(trimmed, 'st');
+    if (!seen.has(safe)) {
+      seen.add(safe);
+      clean.push(safe);
+    }
+    if (clean.length >= 60) break;
+  }
+  return clean;
+}
+
+export function subscribeGuruWaliAssignments(
+  isAdminUser: boolean,
+  userEmail: string,
+  onData: (assignments: GuruWaliAssignment[]) => void,
+  callbacks?: { onOffline?: () => void; onError?: (err: Error) => void }
+): Unsubscribe {
+  const path = 'guruWaliAssignments';
+  const q = isAdminUser
+    ? query(collection(db, path), limit(500))
+    : query(
+        collection(db, path),
+        where('teacherEmail', '==', userEmail.toLowerCase()),
+        limit(50)
+      );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: GuruWaliAssignment[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          teacherId: data.teacherId,
+          teacherEmail: data.teacherEmail,
+          academicYear: data.academicYear || '',
+          semester: data.semester === 'Genap' ? 'Genap' : 'Ganjil',
+          studentIds: sanitizeStudentIdsList(
+            Array.isArray(data.studentIds) ? (data.studentIds as string[]) : []
+          ),
+          notes: data.notes || '',
+          createdBy: data.createdBy,
+        };
+      });
+      onData(list);
+    },
+    (error) =>
+      handleSnapshotError(
+        error,
+        OperationType.LIST,
+        path,
+        callbacks?.onOffline,
+        callbacks?.onError
+      )
+  );
+}
+
+export async function saveGuruWaliAssignmentToFirestore(
+  assignment: Omit<GuruWaliAssignment, 'createdBy'>,
+  isExisting: boolean
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Pengguna belum terautentikasi.');
+
+  const safeId = sanitizeId(assignment.id, 'gwa');
+  const path = `guruWaliAssignments/${safeId}`;
+  const cleanStudentIds = sanitizeStudentIdsList(assignment.studentIds);
+
+  try {
+    if (isExisting) {
+      await updateDoc(doc(db, 'guruWaliAssignments', safeId), {
+        studentIds: cleanStudentIds,
+        notes: clampStr(assignment.notes, 500),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'guruWaliAssignments', safeId), {
+        teacherId: sanitizeId(assignment.teacherId, 'guru'),
+        teacherEmail: clampStr(assignment.teacherEmail.toLowerCase(), 150),
+        academicYear: clampStr(assignment.academicYear, 30),
+        semester: assignment.semester === 'Genap' ? 'Genap' : 'Ganjil',
+        studentIds: cleanStudentIds,
+        notes: clampStr(assignment.notes, 500),
+        createdBy: sanitizeId(uid, 'user'),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export function subscribeGuruWaliRecords(
+  isAdminUser: boolean,
+  userEmail: string,
+  onData: (records: GuruWaliRecord[]) => void,
+  callbacks?: { onOffline?: () => void; onError?: (err: Error) => void }
+): Unsubscribe {
+  const path = 'guruWaliRecords';
+  const q = isAdminUser
+    ? query(collection(db, path), limit(1000))
+    : query(
+        collection(db, path),
+        where('teacherEmail', '==', userEmail.toLowerCase()),
+        limit(500)
+      );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: GuruWaliRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          teacherId: data.teacherId,
+          teacherEmail: data.teacherEmail,
+          academicYear: data.academicYear || '',
+          semester: data.semester === 'Genap' ? 'Genap' : 'Ganjil',
+          date: data.date || '',
+          studentId: data.studentId || 'manual',
+          nis: data.nis || '',
+          studentName: data.studentName || '',
+          className: data.className || '-',
+          aspect: VALID_GURU_WALI_ASPECTS.includes(data.aspect) ? data.aspect : 'Akademik',
+          progressStatus: VALID_GURU_WALI_STATUSES.includes(data.progressStatus)
+            ? data.progressStatus
+            : 'Baik / Berkembang',
+          topic: data.topic || '',
+          followUp: data.followUp || '',
+          parentContacted: Boolean(data.parentContacted),
+          createdBy: data.createdBy,
+        };
+      });
+      list.sort((a, b) => b.date.localeCompare(a.date));
+      onData(list);
+    },
+    (error) =>
+      handleSnapshotError(
+        error,
+        OperationType.LIST,
+        path,
+        callbacks?.onOffline,
+        callbacks?.onError
+      )
+  );
+}
+
+export async function saveGuruWaliRecordToFirestore(
+  record: Omit<GuruWaliRecord, 'createdBy'>,
+  isExisting: boolean
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Pengguna belum terautentikasi.');
+
+  const safeId = sanitizeId(record.id, 'gwr');
+  const path = `guruWaliRecords/${safeId}`;
+  const aspect: GuruWaliAspect = VALID_GURU_WALI_ASPECTS.includes(record.aspect)
+    ? record.aspect
+    : 'Akademik';
+  const progressStatus: GuruWaliProgressStatus = VALID_GURU_WALI_STATUSES.includes(
+    record.progressStatus
+  )
+    ? record.progressStatus
+    : 'Baik / Berkembang';
+
+  try {
+    if (isExisting) {
+      await updateDoc(doc(db, 'guruWaliRecords', safeId), {
+        date: clampStr(record.date, 20),
+        studentId: sanitizeId(record.studentId || 'manual', 'st'),
+        nis: clampStr(record.nis, 30),
+        studentName: clampStr(record.studentName, 150, 'Siswa'),
+        className: clampStr(record.className, 60, '-'),
+        aspect,
+        progressStatus,
+        topic: clampStr(record.topic, 200, 'Pendampingan Siswa'),
+        followUp: clampStr(record.followUp, 500),
+        parentContacted: Boolean(record.parentContacted),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'guruWaliRecords', safeId), {
+        teacherId: sanitizeId(record.teacherId, 'guru'),
+        teacherEmail: clampStr(record.teacherEmail.toLowerCase(), 150),
+        academicYear: clampStr(record.academicYear, 30),
+        semester: record.semester === 'Genap' ? 'Genap' : 'Ganjil',
+        date: clampStr(record.date, 20),
+        studentId: sanitizeId(record.studentId || 'manual', 'st'),
+        nis: clampStr(record.nis, 30),
+        studentName: clampStr(record.studentName, 150, 'Siswa'),
+        className: clampStr(record.className, 60, '-'),
+        aspect,
+        progressStatus,
+        topic: clampStr(record.topic, 200, 'Pendampingan Siswa'),
+        followUp: clampStr(record.followUp, 500),
+        parentContacted: Boolean(record.parentContacted),
+        createdBy: sanitizeId(uid, 'user'),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteGuruWaliRecordFromFirestore(id: string): Promise<void> {
+  const safeId = sanitizeId(id, 'gwr');
+  const path = `guruWaliRecords/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'guruWaliRecords', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
