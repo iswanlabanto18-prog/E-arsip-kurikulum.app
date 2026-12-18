@@ -16,6 +16,7 @@ import {
   FileSpreadsheet,
   HeartHandshake,
   NotebookPen,
+  Printer,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ interface TeacherJournalDetailModalProps {
   teachingAgendas: TeachingAgenda[];
   guruWaliAssignments?: GuruWaliAssignment[];
   guruWaliRecords?: GuruWaliRecord[];
+  onOpenReport?: () => void;
   onClose: () => void;
 }
 
@@ -55,6 +57,7 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
   teachingAgendas,
   guruWaliAssignments = [],
   guruWaliRecords = [],
+  onOpenReport,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<DetailModalTab>('slots');
@@ -146,14 +149,26 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition"
-            title="Tutup detail jurnal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenReport && (
+              <button
+                type="button"
+                onClick={onOpenReport}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Rekap &amp; Cetak PDF</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition"
+              title="Tutup detail jurnal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Summary Strip & Tab Controls */}
@@ -648,7 +663,17 @@ export const TeacherJournalDetailModal: React.FC<TeacherJournalDetailModalProps>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+          {onOpenReport && (
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Rekap Laporan &amp; PDF</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

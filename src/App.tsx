@@ -1130,23 +1130,25 @@ export default function App() {
         src="/assets/aistudio/gambar7_787ed868.png"
         alt=""
         aria-hidden="true"
-        className="fixed inset-0 w-full h-full object-cover scale-105 -z-20 pointer-events-none"
+        className="fixed inset-0 w-full h-full object-cover scale-105 -z-20 pointer-events-none print-hide"
       />
-      <div className="fixed inset-0 bg-gradient-to-br from-white/45 via-sky-50/35 to-pink-50/40 backdrop-blur-[1px] -z-10 pointer-events-none" />
+      <div className="fixed inset-0 bg-gradient-to-br from-white/45 via-sky-50/35 to-pink-50/40 backdrop-blur-[1px] -z-10 pointer-events-none print-hide" />
       {/* Navbar */}
-      <Navbar
-        currentRole={currentRole}
-        onLogout={handleLogout}
-        onOpenManageChecklist={() => setIsManageChecklistOpen(true)}
-        onOpenManageTeachers={() => setIsManageTeachersOpen(true)}
-        onOpenReport={() => setIsReportOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenEditProfile={() => setIsEditProfileOpen(true)}
-      />
+      <div className="print-hide">
+        <Navbar
+          currentRole={currentRole}
+          onLogout={handleLogout}
+          onOpenManageChecklist={() => setIsManageChecklistOpen(true)}
+          onOpenManageTeachers={() => setIsManageTeachersOpen(true)}
+          onOpenReport={() => setIsReportOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenEditProfile={() => setIsEditProfileOpen(true)}
+        />
+      </div>
 
       {/* Offline / Network Recovery Banner */}
       {isOffline && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-3">
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 print-hide">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-900">
             <div className="flex items-center gap-2.5">
               <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
@@ -1169,7 +1171,7 @@ export default function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-slate-800 flex items-center space-x-3 animate-in fade-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-slate-800 flex items-center space-x-3 animate-in fade-in slide-in-from-bottom-5 print-hide">
           <div
             className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold shrink-0 ${
               toast.type === 'error'
@@ -1184,7 +1186,7 @@ export default function App() {
       )}
 
       {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 print-hide">
         {currentRole === 'wakasek' ? (
           <WakasekDashboard
             currentUid={firebaseUser.uid}
@@ -1214,6 +1216,9 @@ export default function App() {
         ) : (
           <GuruDashboard
             teacher={activeTeacher!}
+            schoolName={settings.schoolName}
+            wakasekName={settings.wakasekName || admins[0]?.name || 'Wakasek Kurikulum'}
+            wakasekNip={settings.wakasekNip || admins[0]?.nip || '-'}
             checklistItems={checklistItems}
             submissions={submissions}
             academicYear={settings.academicYear}

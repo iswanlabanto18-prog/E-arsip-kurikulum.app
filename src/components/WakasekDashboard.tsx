@@ -20,7 +20,9 @@ import {
   computeTeacherJournalMetrics,
 } from '../utils/journalMetrics';
 import { TeacherJournalDetailModal } from './TeacherJournalDetailModal';
+import { TeacherJournalReportModal } from './TeacherJournalReportModal';
 import { StudentDataPanel } from './StudentDataPanel';
+import { downloadAllTeachersJournalPdf } from '../utils/journalPdfExport';
 import {
   AlertTriangle,
   BarChart3,
@@ -30,8 +32,10 @@ import {
   Clock,
   Download,
   Eye,
+  FileDown,
   FileSpreadsheet,
   NotebookPen,
+  Printer,
   Search,
   UserCheck,
   Users,
@@ -121,6 +125,7 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
   const [journalStatusFilter, setJournalStatusFilter] = useState<'all' | 'optimal' | 'progress' | 'low'>('all');
   const [targetMeetings, setTargetMeetings] = useState<number>(loadSavedTargetMeetings);
   const [selectedJournalTeacherId, setSelectedJournalTeacherId] = useState<string | null>(null);
+  const [reportJournalTeacherId, setReportJournalTeacherId] = useState<string | null>(null);
 
   const handleChangeTargetMeetings = (nextTarget: number) => {
     setTargetMeetings(nextTarget);
@@ -279,6 +284,26 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
         : null,
     [allTeacherJournalMetrics, selectedJournalTeacherId]
   );
+
+  const reportJournalMetrics = useMemo(
+    () =>
+      reportJournalTeacherId
+        ? allTeacherJournalMetrics.find((m) => m.teacher.id === reportJournalTeacherId) || null
+        : null,
+    [allTeacherJournalMetrics, reportJournalTeacherId]
+  );
+
+  const handleExportAllTeachersJournalPdf = () => {
+    downloadAllTeachersJournalPdf({
+      schoolName,
+      academicYear,
+      semester,
+      wakasekName,
+      wakasekNip,
+      teacherMetrics: filteredJournalMetrics,
+      targetMeetings,
+    });
+  };
 
   const handleExportJournalCsv = () => {
     const headers = [
@@ -543,6 +568,16 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
 
               <button
                 type="button"
+                onClick={handleExportAllTeachersJournalPdf}
+                disabled={filteredJournalMetrics.length === 0}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Ekspor Rekap PDF</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleExportJournalCsv}
                 disabled={filteredJournalMetrics.length === 0}
                 className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
@@ -711,14 +746,25 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
                           </td>
 
                           <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedJournalTeacherId(m.teacher.id)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-teal-600 text-white text-xs font-semibold rounded-xl shadow-sm transition whitespace-nowrap shrink-0"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Detail Jurnal</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedJournalTeacherId(m.teacher.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-teal-600 text-white text-xs font-semibold rounded-xl shadow-sm transition whitespace-nowrap shrink-0"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Detail</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReportJournalTeacherId(m.teacher.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-xl shadow-sm transition whitespace-nowrap shrink-0"
+                                title="Lihat Rekap Laporan & Cetak PDF"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Laporan PDF</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1036,7 +1082,29 @@ export const WakasekDashboard: React.FC<WakasekDashboardProps> = ({
           teachingAgendas={teachingAgendas}
           guruWaliAssignments={guruWaliAssignments}
           guruWaliRecords={guruWaliRecords}
+          onOpenReport={() => {
+            const targetId = selectedJournalMetrics.teacher.id;
+            setSelectedJournalTeacherId(null);
+            setReportJournalTeacherId(targetId);
+          }}
           onClose={() => setSelectedJournalTeacherId(null)}
+        />
+      )}
+
+      {reportJournalMetrics && (
+        <TeacherJournalReportModal
+          metrics={reportJournalMetrics}
+          schoolName={schoolName}
+          academicYear={academicYear}
+          semester={semester}
+          wakasekName={wakasekName}
+          wakasekNip={wakasekNip}
+          studentGrades={studentGrades}
+          attendanceSessions={attendanceSessions}
+          teachingAgendas={teachingAgendas}
+          guruWaliAssignments={guruWaliAssignments}
+          guruWaliRecords={guruWaliRecords}
+          onClose={() => setReportJournalTeacherId(null)}
         />
       )}
     </div>

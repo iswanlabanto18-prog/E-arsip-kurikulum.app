@@ -29,6 +29,9 @@ import {
 
 interface GuruDashboardProps {
   teacher: Teacher;
+  schoolName?: string;
+  wakasekName?: string;
+  wakasekNip?: string;
   checklistItems: ChecklistItem[];
   submissions: Submission[];
   academicYear: string;
@@ -60,6 +63,9 @@ interface GuruDashboardProps {
 
 export const GuruDashboard: React.FC<GuruDashboardProps> = ({
   teacher,
+  schoolName,
+  wakasekName,
+  wakasekNip,
   checklistItems,
   submissions,
   academicYear,
@@ -235,6 +241,9 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
       {activeTab === 'journal' ? (
         <TeacherJournalPanel
           teacher={teacher}
+          schoolName={schoolName}
+          wakasekName={wakasekName}
+          wakasekNip={wakasekNip}
           academicYear={academicYear}
           semester={semester}
           schoolStudents={students}

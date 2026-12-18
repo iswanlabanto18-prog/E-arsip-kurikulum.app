@@ -17,6 +17,7 @@ import { TeacherAttendancePanel } from './TeacherAttendancePanel';
 import { TeacherAttendanceRecapPanel } from './TeacherAttendanceRecapPanel';
 import { TeacherAgendaPanel } from './TeacherAgendaPanel';
 import { TeacherGuruWaliPanel } from './TeacherGuruWaliPanel';
+import { TeacherJournalReportSheet } from './TeacherJournalReportModal';
 import {
   BarChart3,
   BookOpen,
@@ -24,6 +25,7 @@ import {
   FileSpreadsheet,
   HeartHandshake,
   NotebookPen,
+  Printer,
   UserCheck,
 } from 'lucide-react';
 
@@ -33,10 +35,14 @@ export type JournalSubTab =
   | 'attendance'
   | 'attendance-recap'
   | 'agenda'
-  | 'guru-wali';
+  | 'guru-wali'
+  | 'report';
 
 interface TeacherJournalPanelProps {
   teacher: Teacher;
+  schoolName?: string;
+  wakasekName?: string;
+  wakasekNip?: string;
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   schoolStudents: Student[];
@@ -91,6 +97,9 @@ function getPercentStatusLabel(pct: number): string {
 
 export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
   teacher,
+  schoolName = 'E-Arsip Kurikulum',
+  wakasekName = 'Wakasek Kurikulum',
+  wakasekNip = '-',
   academicYear,
   semester,
   schoolStudents,
@@ -175,21 +184,32 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200 shrink-0">
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500">Progres Jurnal</div>
-              <div className="text-lg font-extrabold text-slate-900 tabular-nums leading-tight">
-                {metrics.overallPercent}%
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200">
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500">Progres Jurnal</div>
+                <div className="text-lg font-extrabold text-slate-900 tabular-nums leading-tight">
+                  {metrics.overallPercent}%
+                </div>
+              </div>
+              <div className="w-24 bg-slate-200 rounded-full h-2 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${getPercentBarColor(
+                    metrics.overallPercent
+                  )}`}
+                  style={{ width: `${metrics.overallPercent}%` }}
+                />
               </div>
             </div>
-            <div className="w-24 bg-slate-200 rounded-full h-2 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${getPercentBarColor(
-                  metrics.overallPercent
-                )}`}
-                style={{ width: `${metrics.overallPercent}%` }}
-              />
-            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('report')}
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition shadow-sm whitespace-nowrap shrink-0"
+            >
+              <Printer className="w-4 h-4 text-emerald-400" />
+              <span>Rekap &amp; Cetak PDF</span>
+            </button>
           </div>
         </div>
 
@@ -271,6 +291,19 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           >
             <HeartHandshake className="w-3.5 h-3.5" />
             <span>Guru Wali ({metrics.guruWaliLogsCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('report')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
+              subTab === 'report'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Rekap Laporan &amp; PDF</span>
           </button>
         </div>
       </div>
@@ -562,7 +595,7 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           onSaveAgenda={onSaveTeachingAgenda}
           onDeleteAgenda={onDeleteTeachingAgenda}
         />
-      ) : (
+      ) : subTab === 'guru-wali' ? (
         <TeacherGuruWaliPanel
           teacher={teacher}
           academicYear={academicYear}
@@ -573,6 +606,20 @@ export const TeacherJournalPanel: React.FC<TeacherJournalPanelProps> = ({
           onSaveAssignment={onSaveGuruWaliAssignment}
           onSaveRecord={onSaveGuruWaliRecord}
           onDeleteRecord={onDeleteGuruWaliRecord}
+        />
+      ) : (
+        <TeacherJournalReportSheet
+          metrics={metrics}
+          schoolName={schoolName}
+          academicYear={academicYear}
+          semester={semester}
+          wakasekName={wakasekName}
+          wakasekNip={wakasekNip}
+          studentGrades={studentGrades}
+          attendanceSessions={attendanceSessions}
+          teachingAgendas={teachingAgendas}
+          guruWaliAssignments={guruWaliAssignments}
+          guruWaliRecords={guruWaliRecords}
         />
       )}
     </div>
