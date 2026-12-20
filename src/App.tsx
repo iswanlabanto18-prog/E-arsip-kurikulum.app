@@ -901,9 +901,12 @@ export default function App() {
     }
   };
 
-  const handleBulkSaveStudents = async (studentList: Omit<Student, 'createdBy'>[]) => {
+  const handleBulkSaveStudents = async (
+    studentList: Omit<Student, 'createdBy'>[],
+    onProgress?: (saved: number, total: number) => void
+  ) => {
     try {
-      await bulkSaveStudentsToFirestore(studentList);
+      await bulkSaveStudentsToFirestore(studentList, onProgress);
       showToast(`${studentList.length} data siswa berhasil diimpor.`);
     } catch (error) {
       handleMutationError(error, 'Gagal mengimpor data siswa.');

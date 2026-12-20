@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { Student, StudentGrade, StudentStatus, Teacher } from '../types';
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -32,6 +34,23 @@ interface BulkStudentRow {
   status: StudentStatus;
 }
 
+interface ParsedBulkResult {
+  students: Omit<BulkStudentRow, 'rowId'>[];
+  hasHeader: boolean;
+  detectedColumns: string[];
+  skippedRows: number;
+}
+
+interface ColumnMap {
+  no?: number;
+  nis?: number;
+  nisn?: number;
+  name?: number;
+  gender?: number;
+  className?: number;
+  status?: number;
+}
+
 function createEmptyBulkRows(count: number, defaultStatus: StudentStatus = 'Aktif'): BulkStudentRow[] {
   const ts = Date.now();
   return Array.from({ length: count }, (_, idx) => ({
@@ -45,146 +64,660 @@ function createEmptyBulkRows(count: number, defaultStatus: StudentStatus = 'Akti
   }));
 }
 
+function cleanCell(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\u0000/g, '')
+    .replace(/\r?\n/g, ' ')
+    .trim();
+}
+
 function normalizeGenderInput(raw?: string): 'L' | 'P' {
-  const v = (raw || '').trim().toUpperCase();
-  return v === 'P' || v.startsWith('PEREMPUAN') || v === 'W' || v === 'F' ? 'P' : 'L';
+  const v = cleanCell(raw).toUpperCase().replace(/[^A-Z]/g, '');
+  if (!v) return 'L';
+  if (
+    v === 'P' ||
+    v === 'PR' ||
+    v === 'PEREMPUAN' ||
+    v === 'W' ||
+    v === 'WANITA' ||
+    v === 'F' ||
+    v === 'FEMALE' ||
+    v === 'CEWEK'
+  ) {
+    return 'P';
+  }
+  return 'L';
 }
 
 function normalizeStatusInput(raw?: string, fallback: StudentStatus = 'Aktif'): StudentStatus {
-  const v = (raw || '').trim().toLowerCase();
-  if (v === 'pindah') return 'Pindah';
-  if (v === 'lulus') return 'Lulus';
-  if (v === 'aktif') return 'Aktif';
+  const v = cleanCell(raw).toLowerCase();
+  if (v.includes('pindah') || v.includes('mutasi') || v.includes('keluar')) return 'Pindah';
+  if (v.includes('lulus') || v.includes('alumni')) return 'Lulus';
+  if (v.includes('aktif')) return 'Aktif';
   return fallback;
 }
 
 function isGenderToken(raw?: string): boolean {
-  const v = (raw || '').trim().toUpperCase();
-  return ['L', 'P', 'LAKI-LAKI', 'PEREMPUAN', 'L/P', 'LK', 'PR', 'W', 'F', 'M'].includes(v);
+  const v = cleanCell(raw).toUpperCase().replace(/[.\s]/g, '');
+  return [
+    'L',
+    'P',
+    'LAKI-LAKI',
+    'LAKILAKI',
+    'LAKI',
+    'PEREMPUAN',
+    'L/P',
+    'LK',
+    'PR',
+    'W',
+    'WANITA',
+    'PRIA',
+    'F',
+    'M',
+    'MALE',
+    'FEMALE',
+  ].includes(v);
+}
+
+function isStatusToken(raw?: string): boolean {
+  const v = cleanCell(raw).toLowerCase();
+  return ['aktif', 'pindah', 'mutasi', 'keluar', 'lulus', 'alumni'].includes(v);
+}
+
+function isNumericLike(raw?: string): boolean {
+  const v = cleanCell(raw);
+  return v.length > 0 && /^[0-9.\-\/]+$/.test(v) && /[0-9]/.test(v);
+}
+
+function isSmallIndexNumber(raw?: string): boolean {
+  const v = cleanCell(raw).replace(/\.$/, '');
+  if (!/^\d+$/.test(v)) return false;
+  const num = Number(v);
+  return num >= 1 && num <= 2000 && v.length <= 4;
+}
+
+function isLikelyFooterRow(cells: string[]): boolean {
+  const nonEmpty = cells.map(cleanCell).filter(Boolean);
+  if (nonEmpty.length === 0) return true;
+  const first = nonEmpty[0].toLowerCase();
+  const joined = nonEmpty.join(' ').toLowerCase();
+  if (
+    /^(jumlah|total|rata-rata|rekap|mengetahui|kepala sekolah|wali kelas|catatan|keterangan:|nip\.?|tanggal)/.test(
+      first
+    )
+  ) {
+    return true;
+  }
+  if (
+    nonEmpty.length <= 3 &&
+    (joined.includes('laki-laki :') ||
+      joined.includes('perempuan :') ||
+      joined.includes('jumlah siswa'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function parseDelimitedLine(line: string, sep: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === sep && !inQuotes) {
+      result.push(cleanCell(current));
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(cleanCell(current));
+  return result;
+}
+
+function countSeparatorOutsideQuotes(line: string, sep: string): number {
+  let count = 0;
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') i++;
+      else inQuotes = !inQuotes;
+    } else if (ch === sep && !inQuotes) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function detectSeparator(lines: string[]): string {
+  const sample = lines.slice(0, 15);
+  let tabScore = 0;
+  let semiScore = 0;
+  let commaScore = 0;
+
+  for (const line of sample) {
+    tabScore += countSeparatorOutsideQuotes(line, '\t');
+    semiScore += countSeparatorOutsideQuotes(line, ';');
+    commaScore += countSeparatorOutsideQuotes(line, ',');
+  }
+
+  if (tabScore > 0 && tabScore >= semiScore && tabScore >= commaScore) return '\t';
+  if (semiScore > 0 && semiScore >= commaScore) return ';';
+  return ',';
+}
+
+function detectHeaderMapping(rows: string[][]): {
+  headerIndex: number;
+  mapping: ColumnMap;
+  detectedColumns: string[];
+} | null {
+  const scanLimit = Math.min(rows.length, 10);
+
+  for (let r = 0; r < scanLimit; r++) {
+    const row = rows[r].map(cleanCell);
+    const nonEmptyCount = row.filter(Boolean).length;
+    if (nonEmptyCount === 0) continue;
+
+    const mapping: ColumnMap = {};
+    let score = 0;
+
+    row.forEach((cell, idx) => {
+      const h = cell.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!h) return;
+
+      if (
+        mapping.nisn === undefined &&
+        (h === 'nisn' || h.startsWith('nisn ') || h.includes('nisn'))
+      ) {
+        mapping.nisn = idx;
+        score += 3;
+      } else if (
+        mapping.nis === undefined &&
+        (h === 'nis' ||
+          h === 'nipd' ||
+          h === 'no induk' ||
+          h === 'nomor induk' ||
+          h.includes('induk siswa') ||
+          /^nis\b/.test(h))
+      ) {
+        mapping.nis = idx;
+        score += 3;
+      } else if (
+        mapping.no === undefined &&
+        (h === 'no' || h === 'no.' || h === 'nomor' || h === 'no urut' || h === 'urut')
+      ) {
+        mapping.no = idx;
+        score += 2;
+      } else if (
+        mapping.gender === undefined &&
+        (h === 'l/p' ||
+          h === 'p/l' ||
+          h === 'jk' ||
+          h === 'j k' ||
+          h === 'kelamin' ||
+          h.includes('jenis kelamin') ||
+          h === 'gender' ||
+          h === 'lp' ||
+          h === 'sex')
+      ) {
+        mapping.gender = idx;
+        score += 3;
+      } else if (
+        mapping.className === undefined &&
+        (h === 'kelas' ||
+          h.includes('kelas') ||
+          h.includes('rombel') ||
+          h.includes('tingkat') ||
+          h === 'class')
+      ) {
+        mapping.className = idx;
+        score += 2;
+      } else if (
+        mapping.status === undefined &&
+        (h === 'status' || h.includes('status siswa') || h.includes('keaktifan'))
+      ) {
+        mapping.status = idx;
+        score += 2;
+      } else if (
+        mapping.name === undefined &&
+        (h === 'nama' ||
+          h === 'name' ||
+          h.includes('nama lengkap') ||
+          h.includes('nama siswa') ||
+          h.includes('peserta didik') ||
+          h.includes('nama murid') ||
+          /^nama\b/.test(h))
+      ) {
+        mapping.name = idx;
+        score += 3;
+      }
+    });
+
+    // Require a clear header signature so title rows like "DAFTAR SISWA KELAS X-A" are skipped
+    const matchedCols = Object.keys(mapping).length;
+    const isSingleNameHeader =
+      nonEmptyCount === 1 &&
+      mapping.name !== undefined &&
+      row[mapping.name].toLowerCase().length <= 25;
+
+    if ((matchedCols >= 2 && score >= 4 && mapping.name !== undefined) || isSingleNameHeader) {
+      const detectedColumns: string[] = [];
+      if (mapping.nis !== undefined) detectedColumns.push('NIS');
+      if (mapping.nisn !== undefined) detectedColumns.push('NISN');
+      if (mapping.name !== undefined) detectedColumns.push('Nama');
+      if (mapping.gender !== undefined) detectedColumns.push('L/P');
+      if (mapping.className !== undefined) detectedColumns.push('Kelas');
+      if (mapping.status !== undefined) detectedColumns.push('Status');
+      return { headerIndex: r, mapping, detectedColumns };
+    }
+  }
+
+  return null;
+}
+
+function trimTrailingEmptyCells(row: string[]): string[] {
+  const copy = [...row];
+  while (copy.length > 0 && cleanCell(copy[copy.length - 1]) === '') {
+    copy.pop();
+  }
+  return copy;
+}
+
+function parseRowWithoutHeader(
+  rawParts: string[],
+  defaultStatus: StudentStatus
+): Omit<BulkStudentRow, 'rowId'> | null {
+  const parts = trimTrailingEmptyCells(rawParts.map(cleanCell));
+  if (parts.length === 0) return null;
+
+  // Handle leading empty cells (e.g. "\t\tBudi Santoso\tL\tX-A" when NIS/NISN are blank)
+  const nonEmptyEntries = parts
+    .map((val, idx) => ({ val, idx }))
+    .filter((entry) => entry.val.length > 0);
+  if (nonEmptyEntries.length === 0) return null;
+
+  if (nonEmptyEntries.length === 1) {
+    const val = nonEmptyEntries[0].val;
+    if (isNumericLike(val)) return null;
+    return {
+      nis: '',
+      nisn: '',
+      name: val.slice(0, 150),
+      gender: 'L',
+      className: '',
+      status: defaultStatus,
+    };
+  }
+
+  // Build working slice starting from the first non-empty cell
+  let work = parts.slice(nonEmptyEntries[0].idx);
+
+  // Detect and strip leading "No" sequence number column (e.g. "1, 2024001, 0081122334, Aulia, L, X-A" or "1, Aulia, L, X-A")
+  if (
+    work.length >= 3 &&
+    isSmallIndexNumber(work[0]) &&
+    (isNumericLike(work[1]) && isNumericLike(work[2]) && work.length >= 4 && !isNumericLike(work[3]))
+  ) {
+    // No, NIS, NISN, Nama, ...
+    work = work.slice(1);
+  } else if (
+    work.length >= 3 &&
+    isSmallIndexNumber(work[0]) &&
+    !isNumericLike(work[1]) &&
+    work[1].length >= 2 &&
+    (work.length === 3 ? isGenderToken(work[2]) : isGenderToken(work[2]) || !isNumericLike(work[2]))
+  ) {
+    // No, Nama, L/P, [Kelas], [Status]
+    work = work.slice(1);
+  } else if (
+    work.length >= 4 &&
+    isSmallIndexNumber(work[0]) &&
+    isNumericLike(work[1]) &&
+    !isNumericLike(work[2]) &&
+    work[2].length >= 2 &&
+    (isGenderToken(work[3]) || work[1].length >= 4)
+  ) {
+    // No, NIS, Nama, L/P, [Kelas], [Status]
+    work = work.slice(1);
+  }
+
+  // Now parse work cleanly with leading/internal blank cells tolerated
+  if (work.length === 1) {
+    if (!work[0] || isNumericLike(work[0])) return null;
+    return {
+      nis: '',
+      nisn: '',
+      name: work[0].slice(0, 150),
+      gender: 'L',
+      className: '',
+      status: defaultStatus,
+    };
+  }
+
+  // Find first text column that looks like a name (non-numeric, non-gender, non-status)
+  let nis = '';
+  let nisn = '';
+  let nameIdx = -1;
+
+  for (let i = 0; i < Math.min(work.length, 4); i++) {
+    const token = work[i];
+    if (!token) continue;
+    if (isNumericLike(token)) continue;
+    if (isGenderToken(token) || isStatusToken(token)) continue;
+    nameIdx = i;
+    break;
+  }
+
+  if (nameIdx === -1) return null;
+
+  const numericBeforeName = work
+    .slice(0, nameIdx)
+    .map((v) => v.trim())
+    .filter(isNumericLike);
+
+  if (numericBeforeName.length === 1) {
+    const num = numericBeforeName[0];
+    if (num.length === 10 && num.startsWith('0')) {
+      nisn = num.slice(0, 30);
+    } else {
+      nis = num.slice(0, 30);
+    }
+  } else if (numericBeforeName.length >= 2) {
+    // If 3 numeric columns before name (No, NIS, NISN), drop the first small index number
+    const trimmedNums =
+      numericBeforeName.length >= 3 && isSmallIndexNumber(numericBeforeName[0])
+        ? numericBeforeName.slice(1)
+        : numericBeforeName;
+    nis = (trimmedNums[0] || '').slice(0, 30);
+    nisn = (trimmedNums[1] || '').slice(0, 30);
+  }
+
+  const name = work[nameIdx].slice(0, 150);
+  const rest = work.slice(nameIdx + 1).filter((v) => v.length > 0);
+
+  let gender: 'L' | 'P' = 'L';
+  let className = '';
+  let status: StudentStatus = defaultStatus;
+  let hasGender = false;
+  let hasStatus = false;
+
+  for (const token of rest) {
+    if (!hasGender && isGenderToken(token)) {
+      gender = normalizeGenderInput(token);
+      hasGender = true;
+    } else if (!hasStatus && isStatusToken(token)) {
+      status = normalizeStatusInput(token, defaultStatus);
+      hasStatus = true;
+    } else if (!className) {
+      className = token.slice(0, 60);
+    }
+  }
+
+  return {
+    nis,
+    nisn,
+    name,
+    gender,
+    className,
+    status,
+  };
+}
+
+function parseBulkMatrix(
+  rawRows: string[][],
+  defaultStatus: StudentStatus = 'Aktif'
+): ParsedBulkResult {
+  const nonEmptyRows = rawRows
+    .map((row) => row.map(cleanCell))
+    .filter((row) => row.some((c) => c.length > 0));
+
+  if (nonEmptyRows.length === 0) {
+    return { students: [], hasHeader: false, detectedColumns: [], skippedRows: 0 };
+  }
+
+  const headerInfo = detectHeaderMapping(nonEmptyRows);
+  const students: Omit<BulkStudentRow, 'rowId'>[] = [];
+  let skippedRows = 0;
+
+  if (headerInfo) {
+    skippedRows += headerInfo.headerIndex + 1;
+    const { mapping } = headerInfo;
+    for (let r = headerInfo.headerIndex + 1; r < nonEmptyRows.length; r++) {
+      const row = nonEmptyRows[r];
+      if (isLikelyFooterRow(row)) {
+        skippedRows++;
+        continue;
+      }
+      const nameVal = mapping.name !== undefined ? cleanCell(row[mapping.name]) : '';
+      if (!nameVal || nameVal.length < 2 || isNumericLike(nameVal)) {
+        skippedRows++;
+        continue;
+      }
+
+      const nisVal = mapping.nis !== undefined ? cleanCell(row[mapping.nis]) : '';
+      const nisnVal = mapping.nisn !== undefined ? cleanCell(row[mapping.nisn]) : '';
+      const genderVal = mapping.gender !== undefined ? cleanCell(row[mapping.gender]) : '';
+      const classVal = mapping.className !== undefined ? cleanCell(row[mapping.className]) : '';
+      const statusVal = mapping.status !== undefined ? cleanCell(row[mapping.status]) : '';
+
+      students.push({
+        nis: nisVal.slice(0, 30),
+        nisn: nisnVal.slice(0, 30),
+        name: nameVal.slice(0, 150),
+        gender: normalizeGenderInput(genderVal),
+        className: classVal.slice(0, 60),
+        status: normalizeStatusInput(statusVal, defaultStatus),
+      });
+    }
+
+    return {
+      students,
+      hasHeader: true,
+      detectedColumns: headerInfo.detectedColumns,
+      skippedRows,
+    };
+  }
+
+  // No explicit header found — smart positional parsing
+  for (const row of nonEmptyRows) {
+    if (isLikelyFooterRow(row)) {
+      skippedRows++;
+      continue;
+    }
+    const parsed = parseRowWithoutHeader(row, defaultStatus);
+    if (!parsed || !parsed.name.trim()) {
+      skippedRows++;
+      continue;
+    }
+    students.push(parsed);
+  }
+
+  return {
+    students,
+    hasHeader: false,
+    detectedColumns: [],
+    skippedRows,
+  };
 }
 
 function parseBulkStudentLines(
   rawText: string,
   defaultStatus: StudentStatus = 'Aktif'
-): Omit<BulkStudentRow, 'rowId'>[] {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+): ParsedBulkResult {
+  const cleanedText = rawText.replace(/^\uFEFF/, '');
+  const lines = cleanedText
+    .split(/\r\n|\r|\n/)
+    .filter((line) => line.trim().length > 0);
 
-  const results: Omit<BulkStudentRow, 'rowId'>[] = [];
+  if (lines.length === 0) {
+    return { students: [], hasHeader: false, detectedColumns: [], skippedRows: 0 };
+  }
 
-  lines.forEach((line, lineIdx) => {
-    const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
-    const parts = line
-      .split(sep)
-      .map((p) => p.trim().replace(/^["']|["']$/g, '').trim());
+  const sep = detectSeparator(lines);
+  const matrix = lines.map((line) => parseDelimitedLine(line, sep));
+  return parseBulkMatrix(matrix, defaultStatus);
+}
 
-    // Skip probable CSV/Excel header row on the first line
-    if (lineIdx === 0) {
-      const joinedLower = parts.join(' ').toLowerCase();
-      if (
-        (joinedLower.includes('nama') &&
-          (joinedLower.includes('nis') ||
-            joinedLower.includes('kelas') ||
-            joinedLower.includes('l/p') ||
-            joinedLower.includes('kelamin'))) ||
-        parts[0].toLowerCase() === 'nama' ||
-        parts[0].toLowerCase() === 'nama lengkap' ||
-        parts[0].toLowerCase() === 'nama lengkap siswa'
-      ) {
-        return;
+function extractExcelSheetMatrix(sheet: XLSX.WorkSheet): string[][] {
+  const ref = sheet['!ref'];
+  if (!ref) return [];
+  const range = XLSX.utils.decode_range(ref);
+  const maxRows = Math.min(range.e.r, range.s.r + 5000);
+  const maxCols = Math.min(range.e.c, range.s.c + 40);
+  const rows: string[][] = [];
+
+  for (let r = range.s.r; r <= maxRows; r++) {
+    const row: string[] = [];
+    for (let c = range.s.c; c <= maxCols; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = sheet[addr];
+      if (!cell || cell.v === undefined || cell.v === null) {
+        row.push('');
+        continue;
       }
-    }
 
-    if (parts.length === 1) {
-      if (!parts[0]) return;
-      results.push({
-        nis: '',
-        nisn: '',
-        name: parts[0].slice(0, 150),
-        gender: 'L',
-        className: '',
-        status: defaultStatus,
-      });
-      return;
-    }
-
-    const firstIsNumeric = /^[0-9.\-]+$/.test(parts[0]);
-
-    if (parts.length === 2) {
-      if (firstIsNumeric) {
-        results.push({
-          nis: parts[0].slice(0, 30),
-          nisn: '',
-          name: (parts[1] || '').slice(0, 150),
-          gender: 'L',
-          className: '',
-          status: defaultStatus,
-        });
-      } else if (isGenderToken(parts[1])) {
-        results.push({
-          nis: '',
-          nisn: '',
-          name: parts[0].slice(0, 150),
-          gender: normalizeGenderInput(parts[1]),
-          className: '',
-          status: defaultStatus,
-        });
+      if (typeof cell.v === 'number') {
+        // Preserve leading zeros from formatted text when non-scientific; avoid 8.11E+09 for NISN
+        const formatted = typeof cell.w === 'string' ? cell.w.trim() : '';
+        if (formatted && !/[eE]\+?\d+/.test(formatted)) {
+          row.push(cleanCell(formatted));
+        } else if (Number.isInteger(cell.v)) {
+          row.push(String(cell.v));
+        } else {
+          row.push(cleanCell(cell.v));
+        }
       } else {
-        results.push({
-          nis: '',
-          nisn: '',
-          name: parts[0].slice(0, 150),
-          gender: 'L',
-          className: parts[1].slice(0, 60),
-          status: defaultStatus,
-        });
+        row.push(cleanCell(cell.w ?? cell.v));
       }
-      return;
     }
+    rows.push(row);
+  }
 
-    if (firstIsNumeric) {
-      const secondIsNumeric = parts[1] && /^[0-9.\-]+$/.test(parts[1]) && parts.length >= 3;
-      if (secondIsNumeric) {
-        // NIS, NISN, Nama, [L/P], [Kelas], [Status]
-        results.push({
-          nis: parts[0].slice(0, 30),
-          nisn: parts[1].slice(0, 30),
-          name: (parts[2] || '').slice(0, 150),
-          gender: normalizeGenderInput(parts[3]),
-          className: (parts[4] || '').slice(0, 60),
-          status: normalizeStatusInput(parts[5], defaultStatus),
-        });
-        return;
+  return rows;
+}
+
+function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Format isi file tidak dapat dibaca.'));
       }
-
-      // NIS, Nama, [L/P], [Kelas], [Status]
-      const col2IsGender = isGenderToken(parts[2]);
-      results.push({
-        nis: parts[0].slice(0, 30),
-        nisn: '',
-        name: (parts[1] || '').slice(0, 150),
-        gender: col2IsGender ? normalizeGenderInput(parts[2]) : 'L',
-        className: (col2IsGender ? parts[3] || '' : parts[2] || '').slice(0, 60),
-        status: normalizeStatusInput(col2IsGender ? parts[4] : parts[3], defaultStatus),
-      });
-      return;
-    }
-
-    // Non-numeric first column: Nama, L/P, Kelas, [Status]
-    const col1IsGender = isGenderToken(parts[1]);
-    results.push({
-      nis: '',
-      nisn: '',
-      name: parts[0].slice(0, 150),
-      gender: col1IsGender ? normalizeGenderInput(parts[1]) : 'L',
-      className: (col1IsGender ? parts[2] || '' : parts[1] || '').slice(0, 60),
-      status: normalizeStatusInput(col1IsGender ? parts[3] : parts[2], defaultStatus),
-    });
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file dari perangkat.'));
+    reader.readAsArrayBuffer(file);
   });
+}
 
-  return results.filter((s) => Boolean(s.name.trim()));
+async function readTextFileWithFallback(file: File): Promise<string> {
+  const buffer = await readFileAsArrayBuffer(file);
+  const utf8Text = new TextDecoder('utf-8').decode(buffer).replace(/^\uFEFF/, '');
+  if (!utf8Text.includes('\uFFFD')) {
+    return utf8Text;
+  }
+  try {
+    return new TextDecoder('windows-1252').decode(buffer).replace(/^\uFEFF/, '');
+  } catch {
+    return utf8Text;
+  }
+}
+
+function formatBulkUploadError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  let parsed: {
+    error?: string;
+    savedCount?: number;
+    totalCount?: number;
+    authInfo?: { emailVerified?: boolean | null; email?: string | null };
+  } | null = null;
+
+  try {
+    const maybe = JSON.parse(raw);
+    if (maybe && typeof maybe === 'object') {
+      parsed = maybe;
+    }
+  } catch {
+    parsed = null;
+  }
+
+  const baseMsg = (parsed?.error || raw || '').toLowerCase();
+  const partialPrefix =
+    parsed?.savedCount && parsed?.totalCount
+      ? `${parsed.savedCount} dari ${parsed.totalCount} siswa sudah tersimpan sebelum proses terhenti. `
+      : '';
+
+  if (parsed?.authInfo?.emailVerified === false) {
+    return `${partialPrefix}Email akun Anda belum terverifikasi. Keluar lalu masuk kembali menggunakan akun Google Admin.`;
+  }
+  if (
+    baseMsg.includes('permission-denied') ||
+    baseMsg.includes('missing or insufficient permissions')
+  ) {
+    return `${partialPrefix}Izin ditolak oleh database. Pastikan Anda login dengan akun Admin yang terdaftar dan email sudah terverifikasi.`;
+  }
+  if (baseMsg.includes('quota') || baseMsg.includes('resource-exhausted')) {
+    return `${partialPrefix}Kuota akses database sedang penuh sementara. Tunggu beberapa saat lalu coba unggah kembali.`;
+  }
+  if (
+    baseMsg.includes('client is offline') ||
+    baseMsg.includes('network-request-failed') ||
+    baseMsg.includes('could not reach cloud firestore backend') ||
+    baseMsg.includes('unavailable')
+  ) {
+    return `${partialPrefix}Koneksi ke server database terputus. Periksa jaringan internet Anda lalu coba lagi.`;
+  }
+  if (baseMsg.includes('unauthenticated') || baseMsg.includes('belum terautentikasi')) {
+    return `${partialPrefix}Sesi login Anda telah berakhir. Silakan masuk kembali lalu ulangi unggahan.`;
+  }
+  if (baseMsg.includes('invalid-argument')) {
+    return `${partialPrefix}Ada format data siswa yang tidak sesuai aturan database. Periksa kembali kolom Nama, Kelas, dan panjang teks.`;
+  }
+
+  return `${partialPrefix}Gagal menyimpan data siswa secara masal${
+    parsed?.error ? ` (${parsed.error})` : raw ? ` (${raw})` : ''
+  }. Periksa koneksi lalu coba lagi.`;
+}
+
+function makeStudentDupKey(item: {
+  nis: string;
+  nisn: string;
+  name: string;
+  className: string;
+}): string[] {
+  const keys: string[] = [];
+  const nisn = item.nisn.trim().toLowerCase();
+  const nis = item.nis.trim().toLowerCase();
+  const name = item.name.trim().toLowerCase().replace(/\s+/g, ' ');
+  const cls = item.className.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (nisn) keys.push(`nisn:${nisn}`);
+  if (nis && cls) keys.push(`nis:${nis}|${cls}`);
+  if (name && cls) keys.push(`name:${name}|${cls}`);
+  return keys;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 interface StudentDataPanelProps {
@@ -197,7 +730,10 @@ interface StudentDataPanelProps {
   semester?: 'Ganjil' | 'Genap';
   studentGrades?: StudentGrade[];
   onSaveStudent: (student: Omit<Student, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onBulkSaveStudents: (students: Omit<Student, 'createdBy'>[]) => Promise<void>;
+  onBulkSaveStudents: (
+    students: Omit<Student, 'createdBy'>[],
+    onProgress?: (saved: number, total: number) => void
+  ) => Promise<void>;
   onDeleteStudent: (id: string) => Promise<void>;
   onSaveStudentGrade?: (grade: Omit<StudentGrade, 'createdBy'>, isExisting: boolean) => Promise<void>;
   onOpenGradesTab?: () => void;
@@ -284,8 +820,15 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
   const [bulkRows, setBulkRows] = useState<BulkStudentRow[]>(() => createEmptyBulkRows(5));
   const [bulkText, setBulkText] = useState('');
   const [bulkCsvText, setBulkCsvText] = useState('');
+  const [bulkFileMatrix, setBulkFileMatrix] = useState<string[][] | null>(null);
+  const [bulkWorkbook, setBulkWorkbook] = useState<XLSX.WorkBook | null>(null);
+  const [bulkSheetNames, setBulkSheetNames] = useState<string[]>([]);
+  const [bulkSelectedSheet, setBulkSelectedSheet] = useState('');
   const [bulkCsvFileName, setBulkCsvFileName] = useState('');
+  const [bulkReadingFile, setBulkReadingFile] = useState(false);
+  const [bulkSkipDuplicates, setBulkSkipDuplicates] = useState(true);
   const [bulkError, setBulkError] = useState('');
+  const [bulkProgress, setBulkProgress] = useState<{ saved: number; total: number } | null>(null);
   const [submittingBulk, setSubmittingBulk] = useState(false);
   const [bulkSuccessMessage, setBulkSuccessMessage] = useState('');
 
@@ -494,20 +1037,32 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
     setBulkRows(createEmptyBulkRows(5, 'Aktif'));
     setBulkText('');
     setBulkCsvText('');
+    setBulkFileMatrix(null);
+    setBulkWorkbook(null);
+    setBulkSheetNames([]);
+    setBulkSelectedSheet('');
     setBulkCsvFileName('');
+    setBulkReadingFile(false);
+    setBulkSkipDuplicates(true);
     setBulkError('');
+    setBulkProgress(null);
     setBulkOpen(true);
   };
 
-  const parsedPasteStudents = useMemo(
+  const parsedPasteResult = useMemo(
     () => parseBulkStudentLines(bulkText, bulkDefaultStatus),
     [bulkText, bulkDefaultStatus]
   );
 
-  const parsedCsvStudents = useMemo(
-    () => parseBulkStudentLines(bulkCsvText, bulkDefaultStatus),
-    [bulkCsvText, bulkDefaultStatus]
-  );
+  const parsedCsvResult = useMemo(() => {
+    if (bulkFileMatrix) {
+      return parseBulkMatrix(bulkFileMatrix, bulkDefaultStatus);
+    }
+    return parseBulkStudentLines(bulkCsvText, bulkDefaultStatus);
+  }, [bulkFileMatrix, bulkCsvText, bulkDefaultStatus]);
+
+  const parsedPasteStudents = parsedPasteResult.students;
+  const parsedCsvStudents = parsedCsvResult.students;
 
   const validTableRows = useMemo(
     () => bulkRows.filter((row) => row.name.trim().length > 0),
@@ -523,6 +1078,43 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
     }
     return parsedCsvStudents;
   }, [bulkMode, validTableRows, parsedPasteStudents, parsedCsvStudents]);
+
+  const duplicateAnalysis = useMemo(() => {
+    const fallbackClass = bulkClass.trim() || availableClasses[0] || 'X-A';
+    const existingKeys = new Set<string>();
+    students.forEach((s) => {
+      makeStudentDupKey(s).forEach((k) => existingKeys.add(k));
+    });
+
+    const seenBatchKeys = new Set<string>();
+    const uniqueCandidates: Omit<BulkStudentRow, 'rowId'>[] = [];
+    let duplicateCount = 0;
+
+    activeBulkCandidates.forEach((item) => {
+      const normalizedItem = {
+        ...item,
+        className: (item.className.trim() || fallbackClass).slice(0, 60),
+      };
+      const keys = makeStudentDupKey(normalizedItem);
+      const isExistingDup = keys.some((k) => existingKeys.has(k));
+      const isBatchDup = keys.some((k) => seenBatchKeys.has(k));
+      if (isExistingDup || isBatchDup) {
+        duplicateCount++;
+        if (!bulkSkipDuplicates) {
+          uniqueCandidates.push(item);
+        }
+      } else {
+        keys.forEach((k) => seenBatchKeys.add(k));
+        uniqueCandidates.push(item);
+      }
+    });
+
+    return { duplicateCount, uniqueCandidates };
+  }, [activeBulkCandidates, students, bulkClass, availableClasses, bulkSkipDuplicates]);
+
+  const finalBulkCandidates = bulkSkipDuplicates
+    ? duplicateAnalysis.uniqueCandidates
+    : activeBulkCandidates;
 
   const handleUpdateBulkRow = (
     rowId: string,
@@ -571,76 +1163,201 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
     setBulkError('');
   };
 
-  const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleClearBulkFile = () => {
+    setBulkCsvFileName('');
+    setBulkCsvText('');
+    setBulkFileMatrix(null);
+    setBulkWorkbook(null);
+    setBulkSheetNames([]);
+    setBulkSelectedSheet('');
+    setBulkError('');
+  };
+
+  const handleSheetChange = (sheetName: string) => {
+    if (!bulkWorkbook) return;
+    const sheet = bulkWorkbook.Sheets[sheetName];
+    if (!sheet) return;
+    setBulkSelectedSheet(sheetName);
+    setBulkError('');
+    const matrix = extractExcelSheetMatrix(sheet);
+    setBulkFileMatrix(matrix);
+    const check = parseBulkMatrix(matrix, bulkDefaultStatus);
+    if (check.students.length === 0) {
+      setBulkError(`Sheet "${sheetName}" tidak memiliki data siswa yang dapat dibaca.`);
+    }
+  };
+
+  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset input value so re-selecting the same edited file always triggers onChange
+    e.target.value = '';
     if (!file) return;
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    const isExcel = ext === 'xlsx' || ext === 'xls';
+
+    setBulkReadingFile(true);
     setBulkCsvFileName(file.name);
     setBulkError('');
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = typeof reader.result === 'string' ? reader.result : '';
-      setBulkCsvText(content.replace(/^\uFEFF/, ''));
-    };
-    reader.onerror = () => {
-      setBulkError('Gagal membaca file CSV. Pastikan file berformat .csv atau .txt.');
-    };
-    reader.readAsText(file, 'UTF-8');
+    setBulkCsvText('');
+    setBulkFileMatrix(null);
+    setBulkWorkbook(null);
+    setBulkSheetNames([]);
+    setBulkSelectedSheet('');
+
+    try {
+      if (isExcel) {
+        const buffer = await readFileAsArrayBuffer(file);
+        const workbook = XLSX.read(buffer, { type: 'array' });
+        if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+          setBulkError('File Excel tidak memiliki sheet yang dapat dibaca.');
+          return;
+        }
+
+        // Automatically select the first sheet that contains readable student rows
+        let chosenSheet = workbook.SheetNames[0];
+        let chosenMatrix: string[][] = [];
+        for (const name of workbook.SheetNames) {
+          const sheet = workbook.Sheets[name];
+          if (!sheet) continue;
+          const matrix = extractExcelSheetMatrix(sheet);
+          const check = parseBulkMatrix(matrix, bulkDefaultStatus);
+          if (check.students.length > 0) {
+            chosenSheet = name;
+            chosenMatrix = matrix;
+            break;
+          }
+          if (name === workbook.SheetNames[0]) {
+            chosenMatrix = matrix;
+          }
+        }
+
+        setBulkWorkbook(workbook);
+        setBulkSheetNames(workbook.SheetNames);
+        setBulkSelectedSheet(chosenSheet);
+        setBulkFileMatrix(chosenMatrix);
+
+        const parsedCheck = parseBulkMatrix(chosenMatrix, bulkDefaultStatus);
+        if (parsedCheck.students.length === 0) {
+          setBulkError(
+            'File Excel terbaca, tetapi belum ditemukan baris nama siswa. Pastikan terdapat kolom "Nama" atau daftar nama siswa di sheet terpilih.'
+          );
+        }
+      } else {
+        const content = await readTextFileWithFallback(file);
+        if (!content.trim()) {
+          setBulkError('File kosong. Pastikan file berisi daftar siswa.');
+          return;
+        }
+        setBulkCsvText(content);
+        const parsedCheck = parseBulkStudentLines(content, bulkDefaultStatus);
+        if (parsedCheck.students.length === 0) {
+          setBulkError(
+            'File terbaca, tetapi belum ditemukan baris nama siswa yang valid. Periksa pemisah kolom (koma, titik koma, atau tab) atau gunakan template.'
+          );
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setBulkError(
+        `Gagal membaca file "${file.name}". Pastikan file berformat .xlsx, .xls, .csv, atau .txt dan tidak terkunci password.${
+          msg ? ` (${msg})` : ''
+        }`
+      );
+    } finally {
+      setBulkReadingFile(false);
+    }
+  };
+
+  const handleDownloadBulkExcelTemplate = () => {
+    const defaultCls = bulkClass.trim() || availableClasses[0] || 'X-A';
+    const data = [
+      ['No', 'NIS', 'NISN', 'Nama Lengkap Siswa', 'L/P', 'Kelas', 'Status'],
+      [1, '2024001', '0081122334', 'Aulia Rahman', 'L', defaultCls, 'Aktif'],
+      [2, '2024002', '0085566778', 'Citra Lestari', 'P', defaultCls, 'Aktif'],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [
+      { wch: 5 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 28 },
+      { wch: 6 },
+      { wch: 10 },
+      { wch: 10 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa');
+    XLSX.writeFile(wb, 'Template_Tambah_Siswa_Masal.xlsx');
   };
 
   const handleDownloadBulkCsvTemplate = () => {
     const defaultCls = bulkClass.trim() || availableClasses[0] || 'X-A';
     const rows = [
-      ['NIS', 'NISN', 'Nama Lengkap Siswa', 'L/P', 'Kelas', 'Status'],
-      ['2024001', '0081122334', 'Aulia Rahman', 'L', defaultCls, 'Aktif'],
-      ['2024002', '0085566778', 'Citra Lestari', 'P', defaultCls, 'Aktif'],
+      ['No', 'NIS', 'NISN', 'Nama Lengkap Siswa', 'L/P', 'Kelas', 'Status'],
+      ['1', '2024001', '0081122334', 'Aulia Rahman', 'L', defaultCls, 'Aktif'],
+      ['2', '2024002', '0085566778', 'Citra Lestari', 'P', defaultCls, 'Aktif'],
     ];
     const escapeCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
     const csv = '\uFEFF' + rows.map((r) => r.map(escapeCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'Template_Tambah_Siswa_Masal.csv';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, 'Template_Tambah_Siswa_Masal.csv');
   };
 
   const handleSubmitBulk = async (e: React.FormEvent) => {
     e.preventDefault();
     const fallbackClass = bulkClass.trim() || availableClasses[0] || 'X-A';
-    if (activeBulkCandidates.length === 0) {
-      setBulkError('Isi atau masukkan minimal 1 nama siswa terlebih dahulu.');
+    if (finalBulkCandidates.length === 0) {
+      setBulkError(
+        activeBulkCandidates.length > 0 && duplicateAnalysis.duplicateCount > 0
+          ? 'Semua data pada daftar ini sudah terdaftar. Nonaktifkan opsi "Lewati duplikat" jika tetap ingin menambahkan.'
+          : 'Isi atau unggah minimal 1 data siswa yang valid terlebih dahulu.'
+      );
       return;
     }
 
     const baseTs = Date.now();
     const ownerTeacherId = isAdmin ? 'admin' : teacher?.id || 'admin';
-    const payload: Omit<Student, 'createdBy'>[] = activeBulkCandidates.map((item, idx) => ({
-      id: `st-${ownerTeacherId}-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-      teacherId: ownerTeacherId,
-      nis: item.nis.trim().slice(0, 30),
-      nisn: item.nisn.trim().slice(0, 30),
-      name: item.name.trim().slice(0, 150),
-      gender: item.gender,
-      className: (item.className.trim() || fallbackClass).slice(0, 60),
-      academicYear,
-      status: item.status || bulkDefaultStatus,
-      notes: '',
-      visibility: 'school',
-    }));
+    const payload: Omit<Student, 'createdBy'>[] = finalBulkCandidates
+      .map((item, idx) => ({
+        id: `st-${ownerTeacherId}-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        teacherId: ownerTeacherId,
+        nis: String(item.nis ?? '').trim().slice(0, 30),
+        nisn: String(item.nisn ?? '').trim().slice(0, 30),
+        name: String(item.name ?? '').trim().slice(0, 150),
+        gender: item.gender === 'P' ? ('P' as const) : ('L' as const),
+        className: (String(item.className ?? '').trim() || fallbackClass).slice(0, 60),
+        academicYear: (academicYear || '').trim() || `${new Date().getFullYear()}/${new Date().getFullYear() + 1}`,
+        status: normalizeStatusInput(item.status, bulkDefaultStatus),
+        notes: '',
+        visibility: 'school' as const,
+      }))
+      .filter((item) => item.name.length > 0);
+
+    if (payload.length === 0) {
+      setBulkError('Tidak ada nama siswa yang valid untuk disimpan.');
+      return;
+    }
 
     setSubmittingBulk(true);
+    setBulkProgress({ saved: 0, total: payload.length });
     setBulkError('');
     try {
-      await onBulkSaveStudents(payload);
+      await onBulkSaveStudents(payload, (saved, total) => {
+        setBulkProgress({ saved, total });
+      });
       setBulkOpen(false);
-      setBulkSuccessMessage(`${payload.length} siswa berhasil ditambahkan secara masal.`);
-    } catch {
-      setBulkError('Gagal menyimpan data siswa secara masal. Periksa koneksi lalu coba lagi.');
+      setBulkProgress(null);
+      setBulkSuccessMessage(
+        duplicateAnalysis.duplicateCount > 0 && bulkSkipDuplicates
+          ? `${payload.length} siswa baru berhasil ditambahkan (${duplicateAnalysis.duplicateCount} duplikat dilewati).`
+          : `${payload.length} siswa berhasil ditambahkan secara masal.`
+      );
+    } catch (err) {
+      setBulkError(formatBulkUploadError(err));
     } finally {
       setSubmittingBulk(false);
+      setBulkProgress(null);
     }
   };
 
@@ -664,15 +1381,8 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
     );
     const csv = '\uFEFF' + [headers.map(escapeCell).join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
     const clsSuffix = selectedClass === 'ALL' ? 'Semua_Kelas' : selectedClass.replace(/\s+/g, '_');
-    link.href = url;
-    link.download = `Data_Siswa_${clsSuffix}_${academicYear.replace(/\//g, '-')}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `Data_Siswa_${clsSuffix}_${academicYear.replace(/\//g, '-')}.csv`);
   };
 
   return (
@@ -899,7 +1609,7 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
             <div>
               <h4 className="font-bold text-slate-800 text-sm">Belum Ada Data Siswa</h4>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Tambahkan siswa satu per satu atau gunakan tombol <strong>Tambah Siswa Masal</strong> untuk menginput banyak siswa sekaligus melalui tabel cepat, salin dari Excel, atau unggah CSV.
+                Tambahkan siswa satu per satu atau gunakan tombol <strong>Tambah Siswa Masal</strong> untuk menginput banyak siswa sekaligus melalui tabel cepat, salin dari Excel, atau unggah file Excel/CSV.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1238,13 +1948,14 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
               <div>
                 <h4 className="font-bold text-base">Tambah Siswa Secara Masal</h4>
                 <p className="text-xs text-indigo-200 mt-0.5">
-                  Tahun Ajaran {academicYear} • Input banyak siswa sekaligus lewat tabel cepat, tempel Excel, atau file CSV
+                  Tahun Ajaran {academicYear} • Input banyak siswa sekaligus lewat tabel cepat, tempel teks, atau unggah Excel (.xlsx/.xls) &amp; CSV
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setBulkOpen(false)}
-                className="p-1.5 text-indigo-200 hover:text-white rounded-xl hover:bg-indigo-900 transition"
+                disabled={submittingBulk}
+                className="p-1.5 text-indigo-200 hover:text-white disabled:opacity-50 rounded-xl hover:bg-indigo-900 transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1252,8 +1963,9 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
 
             <form onSubmit={handleSubmitBulk} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
               {bulkError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold">
-                  {bulkError}
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl font-semibold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{bulkError}</span>
                 </div>
               )}
 
@@ -1327,7 +2039,7 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                       }`}
                     >
                       <FileUp className="w-3.5 h-3.5" />
-                      <span>Unggah CSV</span>
+                      <span>Unggah File</span>
                     </button>
                   </div>
                 </div>
@@ -1475,23 +2187,33 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                       Tempel Daftar Siswa dari Excel / Google Sheets / Daftar Nama (1 siswa per baris)
                     </label>
                     <p className="text-[11px] text-slate-500 mb-2">
-                      Mendukung pemisah Tab (salin langsung dari Excel), titik koma (<code>;</code>), atau koma (<code>,</code>). Format: <code>Nama Siswa</code> atau <code>NIS, Nama, L/P, Kelas</code> atau <code>NIS, NISN, Nama, L/P, Kelas</code>.
+                      Mendukung pemisah Tab (salin langsung dari Excel), titik koma (<code>;</code>), atau koma (<code>,</code>). Otomatis mengenali header kolom (termasuk kolom <strong>No</strong>) maupun urutan bebas.
                     </p>
                     <textarea
                       rows={6}
                       value={bulkText}
                       onChange={(e) => setBulkText(e.target.value)}
-                      placeholder={`Contoh:\n2024001, Aulia Rahman, L, X-A\n2024002, 0081122334, Citra Lestari, P, X-A\nDina Maharani`}
+                      placeholder={`Contoh:\nNo\tNIS\tNISN\tNama Lengkap\tL/P\tKelas\n1\t2024001\t0081122334\tAulia Rahman\tL\tX-A\n2\t2024002\t0085566778\tCitra Lestari\tP\tX-A`}
                       className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-none focus:border-indigo-500"
                     />
                   </div>
 
                   {parsedPasteStudents.length > 0 && (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-700">
-                          Pratinjau Data Terbaca ({parsedPasteStudents.length} siswa)
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <span className="font-bold text-slate-700 block">
+                            Pratinjau Data Terbaca ({parsedPasteStudents.length} siswa)
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {parsedPasteResult.hasHeader
+                              ? `Header terdeteksi: ${parsedPasteResult.detectedColumns.join(', ')}`
+                              : 'Tanpa header (kolom dideteksi otomatis)'}
+                            {parsedPasteResult.skippedRows > 0
+                              ? ` • ${parsedPasteResult.skippedRows} baris judul/kosong dilewati`
+                              : ''}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleMoveParsedToTable(parsedPasteStudents)}
@@ -1510,6 +2232,7 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                               <th className="py-1.5 px-2.5">Nama Lengkap</th>
                               <th className="py-1.5 px-2.5">L/P</th>
                               <th className="py-1.5 px-2.5">Kelas</th>
+                              <th className="py-1.5 px-2.5">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -1521,6 +2244,7 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                                 <td className="py-1.5 px-2.5 font-semibold text-slate-900">{st.name}</td>
                                 <td className="py-1.5 px-2.5">{st.gender}</td>
                                 <td className="py-1.5 px-2.5">{st.className || bulkClass || 'X-A'}</td>
+                                <td className="py-1.5 px-2.5">{st.status}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1531,46 +2255,112 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                 </div>
               )}
 
-              {/* Mode 3: Upload CSV File */}
+              {/* Mode 3: Upload Excel / CSV File */}
               {bulkMode === 'csv' && (
                 <div className="space-y-3">
-                  <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-slate-800">Unggah File Daftar Siswa (.CSV / .TXT)</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        {bulkCsvFileName
-                          ? `File terpilih: ${bulkCsvFileName}`
-                          : 'Gunakan file CSV hasil ekspor Excel atau unduh template di sebelah kanan.'}
-                      </p>
+                  <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <p className="font-bold text-slate-800">
+                          Unggah File Daftar Siswa (.XLSX / .XLS / .CSV / .TXT)
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {bulkReadingFile
+                            ? 'Sedang membaca isi file...'
+                            : bulkCsvFileName
+                            ? `File terpilih: ${bulkCsvFileName}`
+                            : 'Unggah langsung file Excel dari sekolah atau unduh template di bawah.'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {bulkCsvFileName && !bulkReadingFile && (
+                          <button
+                            type="button"
+                            onClick={handleClearBulkFile}
+                            className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-bold inline-flex items-center gap-1 transition"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Hapus File</span>
+                          </button>
+                        )}
+                        <label className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer transition">
+                          {bulkReadingFile ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <FileUp className="w-3.5 h-3.5" />
+                          )}
+                          <span>Pilih File Excel / CSV</span>
+                          <input
+                            type="file"
+                            accept=".xlsx,.xls,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain"
+                            onChange={handleCsvFileChange}
+                            disabled={bulkReadingFile}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleDownloadBulkCsvTemplate}
-                        className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl font-bold inline-flex items-center gap-1.5 transition"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Unduh Template CSV</span>
-                      </button>
-                      <label className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer transition">
-                        <FileUp className="w-3.5 h-3.5" />
-                        <span>Pilih File CSV</span>
-                        <input
-                          type="file"
-                          accept=".csv,.txt"
-                          onChange={handleCsvFileChange}
-                          className="hidden"
-                        />
-                      </label>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+                      <span className="text-[11px] text-slate-500">
+                        Belum punya file? Unduh template siap pakai:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDownloadBulkExcelTemplate}
+                          className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Template Excel (.xlsx)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadBulkCsvTemplate}
+                          className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Template CSV</span>
+                        </button>
+                      </div>
                     </div>
+
+                    {bulkSheetNames.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          Pilih Sheet Excel:
+                        </label>
+                        <select
+                          value={bulkSelectedSheet}
+                          onChange={(e) => handleSheetChange(e.target.value)}
+                          className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                        >
+                          {bulkSheetNames.map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   {parsedCsvStudents.length > 0 && (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-700">
-                          Pratinjau CSV ({parsedCsvStudents.length} siswa siap disimpan)
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <span className="font-bold text-slate-700 block">
+                            Pratinjau Data File ({parsedCsvStudents.length} siswa terbaca)
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {parsedCsvResult.hasHeader
+                              ? `Header terdeteksi: ${parsedCsvResult.detectedColumns.join(', ')}`
+                              : 'Tanpa header (kolom dideteksi otomatis)'}
+                            {parsedCsvResult.skippedRows > 0
+                              ? ` • ${parsedCsvResult.skippedRows} baris judul/kosong dilewati`
+                              : ''}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleMoveParsedToTable(parsedCsvStudents)}
@@ -1589,6 +2379,7 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                               <th className="py-1.5 px-2.5">Nama Lengkap</th>
                               <th className="py-1.5 px-2.5">L/P</th>
                               <th className="py-1.5 px-2.5">Kelas</th>
+                              <th className="py-1.5 px-2.5">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -1600,6 +2391,7 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                                 <td className="py-1.5 px-2.5 font-semibold text-slate-900">{st.name}</td>
                                 <td className="py-1.5 px-2.5">{st.gender}</td>
                                 <td className="py-1.5 px-2.5">{st.className || bulkClass || 'X-A'}</td>
+                                <td className="py-1.5 px-2.5">{st.status}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1610,10 +2402,30 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                 </div>
               )}
 
+              {duplicateAnalysis.duplicateCount > 0 && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-amber-900">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span className="text-[11px] font-medium">
+                      Terdeteksi <strong>{duplicateAnalysis.duplicateCount}</strong> siswa yang sudah terdaftar atau ganda berdasarkan NIS/NISN/Nama+Kelas.
+                    </span>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 font-bold text-[11px] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={bulkSkipDuplicates}
+                      onChange={(e) => setBulkSkipDuplicates(e.target.checked)}
+                      className="rounded border-amber-400 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Lewati duplikat</span>
+                  </label>
+                </div>
+              )}
+
               <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between">
                 <span className="text-indigo-900 font-semibold">Total siswa siap disimpan secara masal:</span>
                 <span className="font-extrabold text-indigo-700 text-sm">
-                  {activeBulkCandidates.length} siswa
+                  {finalBulkCandidates.length} siswa
                 </span>
               </div>
 
@@ -1621,17 +2433,22 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setBulkOpen(false)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition"
+                  disabled={submittingBulk}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-xl font-bold transition"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingBulk || activeBulkCandidates.length === 0}
+                  disabled={submittingBulk || finalBulkCandidates.length === 0 || bulkReadingFile}
                   className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-xl font-bold inline-flex items-center gap-1.5 transition"
                 >
                   {submittingBulk && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Simpan {activeBulkCandidates.length} Siswa Masal</span>
+                  <span>
+                    {submittingBulk && bulkProgress
+                      ? `Menyimpan ${bulkProgress.saved}/${bulkProgress.total} siswa...`
+                      : `Simpan ${finalBulkCandidates.length} Siswa Masal`}
+                  </span>
                 </button>
               </div>
             </form>

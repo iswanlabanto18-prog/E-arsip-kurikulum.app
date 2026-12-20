@@ -65,7 +65,10 @@ interface WakasekDashboardProps {
     subject: { id: string; name: string; classes: string[] }
   ) => void;
   onSaveStudent: (student: Omit<Student, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onBulkSaveStudents: (students: Omit<Student, 'createdBy'>[]) => Promise<void>;
+  onBulkSaveStudents: (
+    students: Omit<Student, 'createdBy'>[],
+    onProgress?: (saved: number, total: number) => void
+  ) => Promise<void>;
   onDeleteStudent: (id: string) => Promise<void>;
 }
 

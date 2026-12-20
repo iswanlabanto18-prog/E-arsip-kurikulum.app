@@ -1668,12 +1668,34 @@ export function subscribeStudents(
   );
 }
 
+function safeTrimStr(raw: unknown, maxLen: number): string {
+  return String(raw ?? '')
+    .replace(/\u0000/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeAcademicYear(raw: unknown): string {
+  const cleaned = safeTrimStr(raw, 30);
+  if (cleaned.length >= 4) return cleaned;
+  const year = new Date().getFullYear();
+  return `${year}/${year + 1}`;
+}
+
+function sanitizeClassName(raw: unknown): string {
+  const cleaned = safeTrimStr(raw, 60);
+  return cleaned.length > 0 ? cleaned : '-';
+}
+
 export async function saveStudentToFirestore(
   student: Omit<Student, 'createdBy'>,
   isExisting: boolean
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Pengguna belum terautentikasi.');
+
+  const cleanName = safeTrimStr(student.name, 150);
+  if (!cleanName) throw new Error('Nama lengkap siswa tidak boleh kosong.');
 
   const safeId = sanitizeId(student.id, 'st');
   const path = `students/${safeId}`;
@@ -1684,29 +1706,29 @@ export async function saveStudentToFirestore(
   try {
     if (isExisting) {
       await updateDoc(doc(db, 'students', safeId), {
-        nis: clampStr(student.nis, 30),
-        nisn: clampStr(student.nisn, 30),
-        name: clampStr(student.name, 150),
+        nis: safeTrimStr(student.nis, 30),
+        nisn: safeTrimStr(student.nisn, 30),
+        name: cleanName,
         gender: student.gender === 'P' ? 'P' : 'L',
-        className: clampStr(student.className, 60, '-'),
-        academicYear: clampStr(student.academicYear, 30),
+        className: sanitizeClassName(student.className),
+        academicYear: sanitizeAcademicYear(student.academicYear),
         status,
-        notes: clampStr(student.notes, 500),
+        notes: safeTrimStr(student.notes, 500),
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(doc(db, 'students', safeId), {
         teacherId: sanitizeId(student.teacherId || 'admin', 'admin'),
-        nis: clampStr(student.nis, 30),
-        nisn: clampStr(student.nisn, 30),
-        name: clampStr(student.name, 150),
+        nis: safeTrimStr(student.nis, 30),
+        nisn: safeTrimStr(student.nisn, 30),
+        name: cleanName,
         gender: student.gender === 'P' ? 'P' : 'L',
-        className: clampStr(student.className, 60, '-'),
-        academicYear: clampStr(student.academicYear, 30),
+        className: sanitizeClassName(student.className),
+        academicYear: sanitizeAcademicYear(student.academicYear),
         status,
-        notes: clampStr(student.notes, 500),
+        notes: safeTrimStr(student.notes, 500),
         visibility: 'school',
-        createdBy: sanitizeId(uid, 'user'),
+        createdBy: ID_REGEX.test(uid) ? uid : sanitizeId(uid, 'user'),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1717,40 +1739,76 @@ export async function saveStudentToFirestore(
 }
 
 export async function bulkSaveStudentsToFirestore(
-  students: Omit<Student, 'createdBy'>[]
+  students: Omit<Student, 'createdBy'>[],
+  onProgress?: (saved: number, total: number) => void
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error('Pengguna belum terautentikasi.');
-  if (students.length === 0) return;
+  if (!uid) throw new Error('Pengguna belum terautentikasi. Silakan login ulang.');
+
+  const validStudents = students.filter((s) => safeTrimStr(s.name, 150).length > 0);
+  if (validStudents.length === 0) {
+    throw new Error('Tidak ada data siswa valid untuk disimpan (nama siswa kosong).');
+  }
+
+  const safeCreatorUid = ID_REGEX.test(uid) ? uid : sanitizeId(uid, 'user');
+  const BATCH_SIZE = 100;
+  let savedCount = 0;
 
   try {
-    for (let i = 0; i < students.length; i += 400) {
-      const slice = students.slice(i, i + 400);
+    const usedIds = new Set<string>();
+    for (let i = 0; i < validStudents.length; i += BATCH_SIZE) {
+      const slice = validStudents.slice(i, i + BATCH_SIZE);
       const batch = writeBatch(db);
-      for (const student of slice) {
-        const safeId = sanitizeId(student.id, 'st');
+      for (let j = 0; j < slice.length; j++) {
+        const student = slice[j];
+        let safeId = sanitizeId(student.id, `st-${i + j}`);
+        if (usedIds.has(safeId)) {
+          safeId = sanitizeId(`${safeId}-${i + j}-${Math.random().toString(36).slice(2, 5)}`, 'st');
+        }
+        usedIds.add(safeId);
+
         const status: StudentStatus = VALID_STUDENT_STATUSES.includes(student.status)
           ? student.status
           : 'Aktif';
+
         batch.set(doc(db, 'students', safeId), {
           teacherId: sanitizeId(student.teacherId || 'admin', 'admin'),
-          nis: clampStr(student.nis, 30),
-          nisn: clampStr(student.nisn, 30),
-          name: clampStr(student.name, 150),
+          nis: safeTrimStr(student.nis, 30),
+          nisn: safeTrimStr(student.nisn, 30),
+          name: safeTrimStr(student.name, 150),
           gender: student.gender === 'P' ? 'P' : 'L',
-          className: clampStr(student.className, 60, '-'),
-          academicYear: clampStr(student.academicYear, 30),
+          className: sanitizeClassName(student.className),
+          academicYear: sanitizeAcademicYear(student.academicYear),
           status,
-          notes: clampStr(student.notes, 500),
+          notes: safeTrimStr(student.notes, 500),
           visibility: 'school',
-          createdBy: sanitizeId(uid, 'user'),
+          createdBy: safeCreatorUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
       await batch.commit();
+      savedCount += slice.length;
+      onProgress?.(savedCount, validStudents.length);
     }
   } catch (error) {
+    if (savedCount > 0) {
+      const rawMsg = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        JSON.stringify({
+          error: rawMsg,
+          operationType: OperationType.WRITE,
+          path: 'students',
+          savedCount,
+          totalCount: validStudents.length,
+          authInfo: {
+            userId: auth.currentUser?.uid,
+            email: auth.currentUser?.email,
+            emailVerified: auth.currentUser?.emailVerified,
+          },
+        })
+      );
+    }
     handleFirestoreError(error, OperationType.WRITE, 'students');
   }
 }
