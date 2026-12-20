@@ -1,102 +1,45 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  AttendanceSession,
-  GuruWaliAssignment,
-  GuruWaliRecord,
   Teacher,
-  TeachingAgenda,
   Submission,
   SubmissionFile,
   ChecklistItem,
   VerificationStatus,
-  HomeroomStudent,
-  Student,
-  StudentGrade,
-  SubjectCatalogEntry,
   getSubmissionFiles,
   getTeacherPosition,
   isHomeroomTeacher,
   getTeacherHomeroomClass,
 } from '../types';
 import { FilePreviewModal } from './FilePreviewModal';
-import { HomeroomLedgerPanel } from './HomeroomLedgerPanel';
-import { TeacherJournalPanel } from './TeacherJournalPanel';
 import {
   CheckCircle2, Clock, AlertTriangle, FileText, Upload,
   MessageSquare, AlertCircle, Trash2, RefreshCw, Lock, Eye,
-  GraduationCap, ClipboardCheck, Table2, NotebookPen
+  GraduationCap
 } from 'lucide-react';
 
 interface GuruDashboardProps {
   teacher: Teacher;
-  schoolName?: string;
-  wakasekName?: string;
-  wakasekNip?: string;
   checklistItems: ChecklistItem[];
   submissions: Submission[];
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
-  students: Student[];
-  studentGrades: StudentGrade[];
-  subjectCatalog: SubjectCatalogEntry[];
-  homeroomClassGrades: StudentGrade[];
-  homeroomStudents: HomeroomStudent[];
-  attendanceSessions: AttendanceSession[];
-  teachingAgendas: TeachingAgenda[];
   onOpenUploadModal: (checklistItem: ChecklistItem, existingSubmission?: Submission, subjectId?: string) => void;
   onOpenDetailModal: (submission: Submission, checklistItem: ChecklistItem) => void;
   onDeleteFile: (submission: Submission, fileId: string) => Promise<void> | void;
   onClearFiles: (submission: Submission) => Promise<void> | void;
-  onSaveStudentGrade: (grade: Omit<StudentGrade, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onBulkSaveStudentGrades: (grades: Omit<StudentGrade, 'createdBy'>[]) => Promise<void>;
-  onDeleteStudentGrade: (id: string) => Promise<void>;
-  onSaveAttendanceSession: (session: Omit<AttendanceSession, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onDeleteAttendanceSession: (id: string) => Promise<void>;
-  onSaveTeachingAgenda: (agenda: Omit<TeachingAgenda, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onDeleteTeachingAgenda: (id: string) => Promise<void>;
-  guruWaliAssignments: GuruWaliAssignment[];
-  guruWaliRecords: GuruWaliRecord[];
-  onSaveGuruWaliAssignment: (assignment: Omit<GuruWaliAssignment, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onSaveGuruWaliRecord: (record: Omit<GuruWaliRecord, 'createdBy'>, isExisting: boolean) => Promise<void>;
-  onDeleteGuruWaliRecord: (id: string) => Promise<void>;
 }
 
 export const GuruDashboard: React.FC<GuruDashboardProps> = ({
   teacher,
-  schoolName,
-  wakasekName,
-  wakasekNip,
   checklistItems,
   submissions,
   academicYear,
   semester,
-  students,
-  studentGrades,
-  subjectCatalog,
-  homeroomClassGrades,
-  homeroomStudents,
-  attendanceSessions,
-  teachingAgendas,
   onOpenUploadModal,
   onOpenDetailModal,
   onDeleteFile,
   onClearFiles,
-  onSaveStudentGrade,
-  onBulkSaveStudentGrades,
-  onDeleteStudentGrade,
-  onSaveAttendanceSession,
-  onDeleteAttendanceSession,
-  onSaveTeachingAgenda,
-  onDeleteTeachingAgenda,
-  guruWaliAssignments,
-  guruWaliRecords,
-  onSaveGuruWaliAssignment,
-  onSaveGuruWaliRecord,
-  onDeleteGuruWaliRecord,
 }) => {
-  const [activeTab, setActiveTab] = useState<'checklist' | 'journal' | 'leger'>(
-    'checklist'
-  );
   // Selected subject index for this teacher
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(teacher.subjects[0]?.id || '');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -110,22 +53,6 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
   const teacherPosition = getTeacherPosition(teacher);
   const hasHomeroomRole = isHomeroomTeacher(teacher);
   const homeroomClass = getTeacherHomeroomClass(teacher);
-
-  useEffect(() => {
-    if (!hasHomeroomRole && activeTab === 'leger') {
-      setActiveTab('checklist');
-    }
-  }, [hasHomeroomRole, activeTab]);
-
-  // Merge teacher's own studentGrades + class-wide homeroomClassGrades (deduplicated by id)
-  const mergedLedgerGrades = React.useMemo(() => {
-    const map = new Map<string, StudentGrade>();
-    homeroomClassGrades.forEach((g) => map.set(g.id, g));
-    studentGrades.forEach((g) => {
-      if (!map.has(g.id)) map.set(g.id, g);
-    });
-    return Array.from(map.values());
-  }, [homeroomClassGrades, studentGrades]);
 
   // If teacher changes, ensure selectedSubjectId is valid for this teacher
   const currentSubject = teacher.subjects.find(s => s.id === selectedSubjectId) || teacher.subjects[0];
@@ -196,87 +123,8 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="bg-white/92 backdrop-blur-md p-2 rounded-2xl shadow-sm border border-white/80 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('checklist')}
-          className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
-            activeTab === 'checklist'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <ClipboardCheck className="w-4 h-4" />
-          <span>Perangkat &amp; Checklist</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('journal')}
-          className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
-            activeTab === 'journal'
-              ? 'bg-teal-600 text-white shadow-sm'
-              : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <NotebookPen className="w-4 h-4" />
-          <span>Jurnal Guru</span>
-        </button>
-        {hasHomeroomRole && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('leger')}
-            className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
-              activeTab === 'leger'
-                ? 'bg-amber-600 text-white shadow-sm'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Table2 className="w-4 h-4" />
-            <span>Leger Nilai ({homeroomClass})</span>
-          </button>
-        )}
-      </div>
-
-      {activeTab === 'journal' ? (
-        <TeacherJournalPanel
-          teacher={teacher}
-          schoolName={schoolName}
-          wakasekName={wakasekName}
-          wakasekNip={wakasekNip}
-          academicYear={academicYear}
-          semester={semester}
-          schoolStudents={students}
-          studentGrades={studentGrades}
-          attendanceSessions={attendanceSessions}
-          teachingAgendas={teachingAgendas}
-          onSaveStudentGrade={onSaveStudentGrade}
-          onBulkSaveStudentGrades={onBulkSaveStudentGrades}
-          onDeleteStudentGrade={onDeleteStudentGrade}
-          onSaveAttendanceSession={onSaveAttendanceSession}
-          onDeleteAttendanceSession={onDeleteAttendanceSession}
-          onSaveTeachingAgenda={onSaveTeachingAgenda}
-          onDeleteTeachingAgenda={onDeleteTeachingAgenda}
-          guruWaliAssignments={guruWaliAssignments}
-          guruWaliRecords={guruWaliRecords}
-          onSaveGuruWaliAssignment={onSaveGuruWaliAssignment}
-          onSaveGuruWaliRecord={onSaveGuruWaliRecord}
-          onDeleteGuruWaliRecord={onDeleteGuruWaliRecord}
-        />
-      ) : hasHomeroomRole && activeTab === 'leger' ? (
-        <HomeroomLedgerPanel
-          teacher={teacher}
-          academicYear={academicYear}
-          semester={semester}
-          subjectCatalog={subjectCatalog}
-          schoolStudents={students}
-          homeroomStudents={homeroomStudents}
-          classGrades={mergedLedgerGrades}
-        />
-      ) : (
-        <>
-          {/* Subject Selector & Progress Card */}
-          <div className="bg-white/92 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-white/80 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+      {/* Subject Selector & Progress Card */}
+      <div className="bg-white/92 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-white/80 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
         
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 w-full lg:w-auto">
           <div>
@@ -625,8 +473,6 @@ export const GuruDashboard: React.FC<GuruDashboardProps> = ({
           })}
         </div>
       </div>
-        </>
-      )}
 
       {previewTarget && (
         <FilePreviewModal

@@ -1395,34 +1395,14 @@ export const StudentDataPanel: React.FC<StudentDataPanelProps> = ({
               <Users className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900">
-                {isAdmin ? 'Data Siswa Sekolah' : 'Data Siswa & Input Nilai'}
-              </h3>
+              <h3 className="text-lg font-bold text-slate-900">Data Siswa Sekolah</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {isAdmin
-                  ? `Kelola daftar induk siswa per kelas/rombel untuk Tahun Ajaran ${academicYear} Semester ${semester}. Data siswa otomatis tersinkron ke seluruh guru mapel dan wali kelas.`
-                  : `Daftar siswa per kelas untuk Tahun Ajaran ${academicYear} Semester ${semester}. Klik `}
-                {!isAdmin && (
-                  <>
-                    <strong>Input Nilai</strong> pada setiap siswa untuk mengisi nilai{' '}
-                    {currentSubject?.name || 'mata pelajaran'}.
-                  </>
-                )}
+                Kelola daftar induk siswa per kelas/rombel untuk Tahun Ajaran {academicYear} Semester {semester}.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {onOpenGradesTab && (
-              <button
-                type="button"
-                onClick={onOpenGradesTab}
-                className="px-3.5 py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Lihat Rekap Nilai</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={handleExportCsv}

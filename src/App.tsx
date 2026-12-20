@@ -3,24 +3,13 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth, isOfflineOrNetworkError, reconnectFirestore } from './firebase';
 import {
   AdminUser,
-  AttendanceSession,
-  GuruWaliAssignment,
-  GuruWaliRecord,
   Role,
   Teacher,
-  TeachingAgenda,
   Submission,
   ChecklistItem,
   VerificationStatus,
   AppSettings,
-  HomeroomStudent,
-  HomeroomLog,
-  HomeroomProfile,
-  Student,
-  StudentGrade,
-  SubjectCatalogEntry,
   getSubmissionFiles,
-  isHomeroomTeacher,
 } from './types';
 import { INITIAL_SETTINGS } from './data/initialData';
 import {
@@ -46,37 +35,6 @@ import {
   updateSubmissionFilesInFirestore,
   deleteStoredSubmissionFileFromFirestore,
   updateSubmissionStatusInFirestore,
-  subscribeHomeroomStudents,
-  saveHomeroomStudentToFirestore,
-  deleteHomeroomStudentFromFirestore,
-  subscribeHomeroomLogs,
-  addHomeroomLogToFirestore,
-  deleteHomeroomLogFromFirestore,
-  subscribeHomeroomProfiles,
-  saveHomeroomProfileToFirestore,
-  subscribeStudentGrades,
-  saveStudentGradeToFirestore,
-  bulkSaveStudentGradesToFirestore,
-  deleteStudentGradeFromFirestore,
-  subscribeStudents,
-  saveStudentToFirestore,
-  bulkSaveStudentsToFirestore,
-  deleteStudentFromFirestore,
-  syncAllTeachersCatalogAndHomeroom,
-  subscribeSubjectCatalog,
-  checkHasHomeroomAssignment,
-  subscribeHomeroomClassGrades,
-  subscribeAttendanceSessions,
-  saveAttendanceSessionToFirestore,
-  deleteAttendanceSessionFromFirestore,
-  subscribeTeachingAgendas,
-  saveTeachingAgendaToFirestore,
-  deleteTeachingAgendaFromFirestore,
-  subscribeGuruWaliAssignments,
-  saveGuruWaliAssignmentToFirestore,
-  subscribeGuruWaliRecords,
-  saveGuruWaliRecordToFirestore,
-  deleteGuruWaliRecordFromFirestore,
 } from './services/firestoreService';
 import { LoginScreen } from './components/LoginScreen';
 import { Navbar } from './components/Navbar';
@@ -109,17 +67,6 @@ export default function App() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [students, setStudents] = useState<Student[]>([]);
-  const [studentGrades, setStudentGrades] = useState<StudentGrade[]>([]);
-  const [subjectCatalog, setSubjectCatalog] = useState<SubjectCatalogEntry[]>([]);
-  const [homeroomClassGrades, setHomeroomClassGrades] = useState<StudentGrade[]>([]);
-  const [homeroomStudents, setHomeroomStudents] = useState<HomeroomStudent[]>([]);
-  const [homeroomLogs, setHomeroomLogs] = useState<HomeroomLog[]>([]);
-  const [homeroomProfiles, setHomeroomProfiles] = useState<HomeroomProfile[]>([]);
-  const [attendanceSessions, setAttendanceSessions] = useState<AttendanceSession[]>([]);
-  const [teachingAgendas, setTeachingAgendas] = useState<TeachingAgenda[]>([]);
-  const [guruWaliAssignments, setGuruWaliAssignments] = useState<GuruWaliAssignment[]>([]);
-  const [guruWaliRecords, setGuruWaliRecords] = useState<GuruWaliRecord[]>([]);
 
   // Modal States
   const [uploadModalData, setUploadModalData] = useState<{
@@ -170,17 +117,6 @@ export default function App() {
         setTeachers([]);
         setChecklistItems([]);
         setSubmissions([]);
-        setStudents([]);
-        setStudentGrades([]);
-        setSubjectCatalog([]);
-        setHomeroomClassGrades([]);
-        setHomeroomStudents([]);
-        setHomeroomLogs([]);
-        setHomeroomProfiles([]);
-        setAttendanceSessions([]);
-        setTeachingAgendas([]);
-        setGuruWaliAssignments([]);
-        setGuruWaliRecords([]);
         setTeachersLoaded(false);
         setLoadTimedOut(false);
         setAuthReady(true);
@@ -320,28 +256,6 @@ export default function App() {
       listenerCallbacks
     );
 
-    const unsubStudentGrades = subscribeStudentGrades(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setStudentGrades(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    const unsubStudentsRoster = subscribeStudents((list) => {
-      setStudents(list);
-      setIsOffline(false);
-    }, listenerCallbacks);
-
-    const unsubSubjectCatalog = !isAdmin
-      ? subscribeSubjectCatalog((list) => {
-          setSubjectCatalog(list);
-          setIsOffline(false);
-        }, listenerCallbacks)
-      : () => {};
-
     const unsubAdmins = isAdmin
       ? subscribeAdmins((list) => {
           setAdmins(list);
@@ -349,157 +263,17 @@ export default function App() {
         }, listenerCallbacks)
       : () => {};
 
-    const unsubAttendanceSessions = subscribeAttendanceSessions(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setAttendanceSessions(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    const unsubTeachingAgendas = subscribeTeachingAgendas(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setTeachingAgendas(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    const unsubGuruWaliAssignments = subscribeGuruWaliAssignments(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setGuruWaliAssignments(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    const unsubGuruWaliRecords = subscribeGuruWaliRecords(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setGuruWaliRecords(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
     return () => {
       unsubSettings();
       unsubChecklist();
       unsubTeachers();
       unsubSubmissions();
-      unsubStudentGrades();
-      unsubStudentsRoster();
-      unsubSubjectCatalog();
       unsubAdmins();
-      unsubAttendanceSessions();
-      unsubTeachingAgendas();
-      unsubGuruWaliAssignments();
-      unsubGuruWaliRecords();
     };
   }, [authReady, firebaseUser, isAdmin]);
 
-  // Admin background sync so existing teachers populate /subjectCatalog and /homeroomAssignments
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !isAdmin || !teachersLoaded || teachers.length === 0) return;
-    void syncAllTeachersCatalogAndHomeroom(teachers);
-  }, [authReady, firebaseUser, isAdmin, teachersLoaded, teachers]);
-
   const userEmailLower = (firebaseUser?.email || '').toLowerCase();
   const activeTeacher = teachers.find((t) => t.email.toLowerCase() === userEmailLower);
-  const canAccessHomeroomData = Boolean(
-    authReady && firebaseUser && (isAdmin || isHomeroomTeacher(activeTeacher))
-  );
-
-  // Homeroom / Wali Kelas real-time subscriptions (only when Admin or Wali Kelas)
-  useEffect(() => {
-    if (!canAccessHomeroomData || !firebaseUser) {
-      setHomeroomStudents([]);
-      setHomeroomLogs([]);
-      setHomeroomProfiles([]);
-      return;
-    }
-
-    const userEmail = (firebaseUser.email || '').toLowerCase();
-    const listenerCallbacks = {
-      onOffline: () => setIsOffline(true),
-      onError: (err: Error) => setFatalError(err),
-    };
-
-    const unsubStudents = subscribeHomeroomStudents(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setHomeroomStudents(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    const unsubLogs = subscribeHomeroomLogs(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setHomeroomLogs(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    const unsubProfiles = subscribeHomeroomProfiles(
-      isAdmin,
-      userEmail,
-      (list) => {
-        setHomeroomProfiles(list);
-        setIsOffline(false);
-      },
-      listenerCallbacks
-    );
-
-    return () => {
-      unsubStudents();
-      unsubLogs();
-      unsubProfiles();
-    };
-  }, [canAccessHomeroomData, firebaseUser, isAdmin]);
-
-  // Class-wide subject grades listener for Wali Kelas Leger Nilai
-  useEffect(() => {
-    if (!authReady || !firebaseUser || isAdmin || !activeTeacher || !isHomeroomTeacher(activeTeacher)) {
-      setHomeroomClassGrades([]);
-      return;
-    }
-
-    let cancelled = false;
-    let unsubClassGrades: (() => void) | null = null;
-    const userEmail = (firebaseUser.email || '').toLowerCase();
-
-    void checkHasHomeroomAssignment(userEmail).then((assignedClass) => {
-      if (cancelled || !assignedClass) return;
-      unsubClassGrades = subscribeHomeroomClassGrades(
-        assignedClass,
-        (list) => {
-          setHomeroomClassGrades(list);
-          setIsOffline(false);
-        },
-        {
-          onOffline: () => setIsOffline(true),
-          onError: (err: Error) => setFatalError(err),
-        }
-      );
-    });
-
-    return () => {
-      cancelled = true;
-      if (unsubClassGrades) unsubClassGrades();
-    };
-  }, [authReady, firebaseUser, isAdmin, activeTeacher]);
 
   const handleLogout = async () => {
     try {
@@ -784,245 +558,6 @@ export default function App() {
     }
   };
 
-  // Homeroom / Wali Kelas handlers
-  const handleSaveHomeroomStudent = async (
-    student: Omit<HomeroomStudent, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveHomeroomStudentToFirestore(student, isExisting);
-      showToast(
-        isExisting
-          ? `Data & nilai siswa ${student.name} berhasil diperbarui.`
-          : `Siswa ${student.name} berhasil ditambahkan ke kelas binaan.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan data siswa kelas binaan.');
-      throw error;
-    }
-  };
-
-  const handleDeleteHomeroomStudent = async (id: string) => {
-    try {
-      await deleteHomeroomStudentFromFirestore(id);
-      showToast('Data siswa berhasil dihapus dari kelas binaan.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus data siswa.');
-      throw error;
-    }
-  };
-
-  const handleAddHomeroomLog = async (log: Omit<HomeroomLog, 'createdBy'>) => {
-    try {
-      await addHomeroomLogToFirestore(log);
-      showToast('Catatan pembinaan wali kelas berhasil disimpan.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan catatan pembinaan.');
-      throw error;
-    }
-  };
-
-  const handleDeleteHomeroomLog = async (id: string) => {
-    try {
-      await deleteHomeroomLogFromFirestore(id);
-      showToast('Catatan pembinaan berhasil dihapus.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus catatan pembinaan.');
-      throw error;
-    }
-  };
-
-  const handleSaveHomeroomProfile = async (
-    profile: Omit<HomeroomProfile, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveHomeroomProfileToFirestore(profile, isExisting);
-      showToast('Struktur & program kelas binaan berhasil disimpan.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan profil kelas binaan.');
-      throw error;
-    }
-  };
-
-  // Subject Teacher Student Grades (Data Nilai) handlers
-  const handleSaveStudentGrade = async (
-    grade: Omit<StudentGrade, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveStudentGradeToFirestore(grade, isExisting);
-      showToast(
-        isExisting
-          ? `Data nilai ${grade.studentName} berhasil diperbarui.`
-          : `Data nilai ${grade.studentName} berhasil ditambahkan.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan data nilai siswa.');
-      throw error;
-    }
-  };
-
-  const handleBulkSaveStudentGrades = async (grades: Omit<StudentGrade, 'createdBy'>[]) => {
-    try {
-      await bulkSaveStudentGradesToFirestore(grades);
-      showToast(`${grades.length} data nilai siswa berhasil diimpor.`);
-    } catch (error) {
-      handleMutationError(error, 'Gagal mengimpor data nilai siswa.');
-      throw error;
-    }
-  };
-
-  const handleDeleteStudentGrade = async (id: string) => {
-    try {
-      await deleteStudentGradeFromFirestore(id);
-      showToast('Data nilai siswa berhasil dihapus.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus data nilai siswa.');
-      throw error;
-    }
-  };
-
-  // School Student Roster (Data Siswa) handlers
-  const handleSaveStudent = async (
-    student: Omit<Student, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveStudentToFirestore(student, isExisting);
-      showToast(
-        isExisting
-          ? `Data siswa ${student.name} berhasil diperbarui.`
-          : `Siswa ${student.name} berhasil ditambahkan ke Data Siswa.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan data siswa.');
-      throw error;
-    }
-  };
-
-  const handleBulkSaveStudents = async (
-    studentList: Omit<Student, 'createdBy'>[],
-    onProgress?: (saved: number, total: number) => void
-  ) => {
-    try {
-      await bulkSaveStudentsToFirestore(studentList, onProgress);
-      showToast(`${studentList.length} data siswa berhasil diimpor.`);
-    } catch (error) {
-      handleMutationError(error, 'Gagal mengimpor data siswa.');
-      throw error;
-    }
-  };
-
-  const handleDeleteStudent = async (id: string) => {
-    try {
-      await deleteStudentFromFirestore(id);
-      showToast('Data siswa berhasil dihapus.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus data siswa.');
-      throw error;
-    }
-  };
-
-  // Student Attendance Sessions (Absensi Siswa) handlers
-  const handleSaveAttendanceSession = async (
-    session: Omit<AttendanceSession, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveAttendanceSessionToFirestore(session, isExisting);
-      showToast(
-        isExisting
-          ? `Absensi kelas ${session.className} tanggal ${session.date} berhasil diperbarui.`
-          : `Absensi kelas ${session.className} tanggal ${session.date} berhasil disimpan.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan data absensi siswa.');
-      throw error;
-    }
-  };
-
-  const handleDeleteAttendanceSession = async (id: string) => {
-    try {
-      await deleteAttendanceSessionFromFirestore(id);
-      showToast('Catatan sesi absensi berhasil dihapus.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus sesi absensi.');
-      throw error;
-    }
-  };
-
-  // Teaching Agendas (Agenda Mengajar) handlers
-  const handleSaveTeachingAgenda = async (
-    agenda: Omit<TeachingAgenda, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveTeachingAgendaToFirestore(agenda, isExisting);
-      showToast(
-        isExisting
-          ? `Agenda mengajar pertemuan ke-${agenda.meetingNumber} berhasil diperbarui.`
-          : `Agenda mengajar pertemuan ke-${agenda.meetingNumber} berhasil disimpan.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan agenda mengajar.');
-      throw error;
-    }
-  };
-
-  const handleDeleteTeachingAgenda = async (id: string) => {
-    try {
-      await deleteTeachingAgendaFromFirestore(id);
-      showToast('Agenda mengajar berhasil dihapus.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus agenda mengajar.');
-      throw error;
-    }
-  };
-
-  // Guru Wali handlers
-  const handleSaveGuruWaliAssignment = async (
-    assignment: Omit<GuruWaliAssignment, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveGuruWaliAssignmentToFirestore(assignment, isExisting);
-      showToast(
-        `Daftar siswa dampingan & fokus Guru Wali (${assignment.studentIds.length} siswa) berhasil disimpan.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan daftar siswa dampingan Guru Wali.');
-      throw error;
-    }
-  };
-
-  const handleSaveGuruWaliRecord = async (
-    record: Omit<GuruWaliRecord, 'createdBy'>,
-    isExisting: boolean
-  ) => {
-    try {
-      await saveGuruWaliRecordToFirestore(record, isExisting);
-      showToast(
-        isExisting
-          ? `Catatan Guru Wali untuk ${record.studentName} berhasil diperbarui.`
-          : `Catatan Guru Wali untuk ${record.studentName} berhasil disimpan.`
-      );
-    } catch (error) {
-      handleMutationError(error, 'Gagal menyimpan catatan Guru Wali.');
-      throw error;
-    }
-  };
-
-  const handleDeleteGuruWaliRecord = async (id: string) => {
-    try {
-      await deleteGuruWaliRecordFromFirestore(id);
-      showToast('Catatan Guru Wali berhasil dihapus.');
-    } catch (error) {
-      handleMutationError(error, 'Gagal menghapus catatan Guru Wali.');
-      throw error;
-    }
-  };
-
   // Loading state while auth resolves or initial Firestore sync is pending
   const isWaitingInitialTeachers =
     Boolean(firebaseUser) && !teachersLoaded && !loadTimedOut && !(isAdmin && isOffline);
@@ -1192,16 +727,9 @@ export default function App() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 print-hide">
         {currentRole === 'wakasek' ? (
           <WakasekDashboard
-            currentUid={firebaseUser.uid}
             teachers={teachers}
             checklistItems={checklistItems}
             submissions={submissions}
-            students={students}
-            studentGrades={studentGrades}
-            attendanceSessions={attendanceSessions}
-            teachingAgendas={teachingAgendas}
-            guruWaliAssignments={guruWaliAssignments}
-            guruWaliRecords={guruWaliRecords}
             academicYear={settings.academicYear}
             semester={settings.semester}
             wakasekName={activeAdmin?.name || firebaseUser.displayName || settings.wakasekName}
@@ -1212,27 +740,14 @@ export default function App() {
             onSelectSubmissionForReview={(sub, teacher, subject) => {
               setReviewModalData({ submission: sub, teacher, subject });
             }}
-            onSaveStudent={handleSaveStudent}
-            onBulkSaveStudents={handleBulkSaveStudents}
-            onDeleteStudent={handleDeleteStudent}
           />
         ) : (
           <GuruDashboard
             teacher={activeTeacher!}
-            schoolName={settings.schoolName}
-            wakasekName={settings.wakasekName || admins[0]?.name || 'Wakasek Kurikulum'}
-            wakasekNip={settings.wakasekNip || admins[0]?.nip || '-'}
             checklistItems={checklistItems}
             submissions={submissions}
             academicYear={settings.academicYear}
             semester={settings.semester}
-            students={students}
-            studentGrades={studentGrades}
-            subjectCatalog={subjectCatalog}
-            homeroomClassGrades={isAdmin ? studentGrades : homeroomClassGrades}
-            homeroomStudents={homeroomStudents}
-            attendanceSessions={attendanceSessions}
-            teachingAgendas={teachingAgendas}
             onOpenUploadModal={(checklistItem, existingSub, subjectId) => {
               setUploadModalData({
                 checklistItem,
@@ -1245,18 +760,6 @@ export default function App() {
             }}
             onDeleteFile={handleDeleteSubmissionFile}
             onClearFiles={handleClearSubmissionFiles}
-            onSaveStudentGrade={handleSaveStudentGrade}
-            onBulkSaveStudentGrades={handleBulkSaveStudentGrades}
-            onDeleteStudentGrade={handleDeleteStudentGrade}
-            onSaveAttendanceSession={handleSaveAttendanceSession}
-            onDeleteAttendanceSession={handleDeleteAttendanceSession}
-            onSaveTeachingAgenda={handleSaveTeachingAgenda}
-            onDeleteTeachingAgenda={handleDeleteTeachingAgenda}
-            guruWaliAssignments={guruWaliAssignments}
-            guruWaliRecords={guruWaliRecords}
-            onSaveGuruWaliAssignment={handleSaveGuruWaliAssignment}
-            onSaveGuruWaliRecord={handleSaveGuruWaliRecord}
-            onDeleteGuruWaliRecord={handleDeleteGuruWaliRecord}
           />
         )}
       </main>
